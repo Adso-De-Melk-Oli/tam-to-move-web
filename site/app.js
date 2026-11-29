@@ -1,6 +1,6 @@
-// TaM to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=16";
-import { RELAIS } from "./config.js?v=16";
+// Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
+import * as E from "./engine.js?v=17";
+import { RELAIS } from "./config.js?v=17";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -11,7 +11,7 @@ const S = {
   favoris: load(), catalog: null, routes: {}, feed: null, rt: null, rtAt: null, alerts: [],
   loading: true, now: Date.now() / 1000, vehicles: [],
 };
-const APK = "https://github.com/Adso-De-Melk-Oli/tam-to-move-web/releases/latest/download/Tam-to-Move.apk";
+const SITE = "https://time-to-move.fr/montpellier/";
 const isAndroid = /Android/i.test(navigator.userAgent);
 
 function load() {
@@ -124,7 +124,7 @@ function status() {
 function viewHome() {
   const now = S.now;
   let h = `<div class="nav">${S.favoris.length ? `<a href="#/partage">Partager</a>` : "<span></span>"}<a class="action" href="#/arrets">Modifier</a></div>
-    <h1>TaM to Move</h1><div class="subtitle">Bus et tram en direct · Métropole de Montpellier</div><div class="sub">${status()}</div>`;
+    <h1>Time to Move</h1><div class="subtitle">Bus et tram en direct · Métropole de Montpellier</div><div class="sub">${status()}</div>`;
   // Perturbations : doublons regroupés ; à partir de 2, un bandeau résumé qui ouvre le panneau
   const perturb = E.regrouperAlertes(S.alerts);
   if (perturb.length === 1) {
@@ -138,7 +138,7 @@ function viewHome() {
   if (S.panneau) h += panneauAlertes(perturb);
   if (!S.favoris.length) {
     h += `<div class="card" style="text-align:center;padding:26px 20px"><div style="font-size:40px">🚏</div>
-      <div style="font-weight:600;font-size:17px;margin-top:6px">Bienvenue sur TaM to Move</div>
+      <div style="font-weight:600;font-size:17px;margin-top:6px">Bienvenue sur Time to Move</div>
       <div class="dest" style="margin:8px 0 16px">Ajoute les arrêts que tu prends souvent : leurs prochains bus et trams s'affichent ici, en direct. Jusqu'à 10 arrêts, sur la ligne et dans le sens de ton choix. Ils restent dans ce navigateur.</div>
       <a class="btn" href="#/ajout">Ajouter ton premier arrêt</a></div>`;
   }
@@ -171,7 +171,7 @@ function viewHome() {
   // Ajouter un arrêt sans passer par « Modifier »
   if (S.favoris.length && S.favoris.length < MAX) h += `<a class="card addhome" href="#/ajout"><span class="plus">+</span><span class="grow">Ajouter un arrêt</span><span class="dest">${S.favoris.length}/${MAX}</span></a>`;
   h += `<a class="card link" href="https://www.tam-voyages.com/fr" target="_blank" rel="noopener"><div><b>Site officiel TaM</b><span class="dest">tam-voyages.com · plans, tarifs, infos trafic</span></div><span style="color:var(--accent);font-size:20px">↗</span></a>
-    <a class="card link" href="${APK}"><div><b>Appli Android</b><span class="dest">${isAndroid ? "widget, alertes « Pars maintenant » et dernier bus" : "à télécharger depuis un téléphone Android"}</span></div><span style="color:var(--accent);font-size:20px">↓</span></a>
+    <a class="card link" href="${SITE}"><div><b>L'appli Time to Move</b><span class="dest">widget, alertes « Pars maintenant », « Ne rate pas ton arrêt » · bientôt sur Google Play</span></div><span style="color:var(--accent);font-size:20px">›</span></a>
     <div class="foot">≈ heure approximative, d'après les horaires théoriques. Tes arrêts restent dans ce navigateur.</div>
     <div class="foot t">Données TaM · Montpellier Méditerranée Métropole · licence ODbL</div>`;
   return h;
@@ -303,8 +303,8 @@ function viewImport(payload) {
     <div style="height:16px"></div>
     <button class="btn" data-import="add">Ajouter à ma liste</button>
     <button class="btn s" data-import="replace">Remplacer ma liste</button>
-    ${isAndroid ? `<a class="btn s" href="tamtomove://import/${esc(payload)}">Ouvrir dans l'appli TaM to Move</a>
-      <a class="btn s" href="${APK}">Télécharger l'appli Android</a>` : ""}
+    ${isAndroid ? `<a class="btn s" href="tamtomove://import/${esc(payload)}">Ouvrir dans l'appli Time to Move</a>
+      ` : ""}<a class="btn s" href="${SITE}">Découvrir Time to Move</a>
     <div class="gfoot" style="text-align:center">10 arrêts au maximum. Tes arrêts restent dans ce navigateur.</div>`;
 }
 
@@ -403,12 +403,12 @@ function cafe() {
       <path d="M10 21 h28 v9 a10 10 0 0 1 -10 10 h-8 a10 10 0 0 1 -10 -10z" fill="currentColor"/>
       <path d="M38 24 h3 a4.5 4.5 0 0 1 0 9 h-4" fill="none" stroke="currentColor" stroke-width="3"/>
       <rect x="7" y="42" width="34" height="3" rx="1.5" fill="currentColor" opacity=".25"/></svg>
-    <span class="cafe-t"><b>Offre-moi un café</b><small>TaM to Move est gratuit et sans pub</small></span><span class="cafe-c">›</span></a>`;
+    <span class="cafe-t"><b>Offre-moi un café</b><small>Time to Move est gratuit et sans pub</small></span><span class="cafe-c">›</span></a>`;
 }
 
 function viewArrivee() {
   const a = arriveeInfo();
-  const nav = `<div class="nav"><a href="#/">TaM to Move</a></div>`;
+  const nav = `<div class="nav"><a href="#/">Time to Move</a></div>`;
   if (!a) return nav + `<div class="msg">Lien « J'arrive » illisible.</div>`;
   const l = ligne(a.routeId), d = l && l.directions.find(x => x.dir === a.dir);
   if (!S.catalog) return nav + `<div class="msg">Chargement du réseau TaM…</div>`;
@@ -434,7 +434,7 @@ function viewArrivee() {
     }
   }
   h += `<div class="gfoot">Seul le ${veh} est suivi, grâce aux données publiques de la TaM : la position de ${qui} n'est pas partagée. Mise à jour toutes les 30 s.</div>
-    ${isAndroid ? `<a class="btn s" href="${APK}">Installer TaM to Move sur Android</a>` : ""}
+    <a class="btn s" href="${SITE}">Découvrir Time to Move</a>
     ${cafe()}`;
   return h;
 }
@@ -481,7 +481,7 @@ document.addEventListener("click", async e => {
     return;
   }
   if (el.dataset.share != null) {
-    try { await navigator.share({ title: "Mes arrêts TaM", text: "Mes arrêts TaM sur TaM to Move", url: shareLink() }); } catch (x) {}
+    try { await navigator.share({ title: "Mes arrêts TaM", text: "Mes arrêts TaM sur Time to Move", url: shareLink() }); } catch (x) {}
     return;
   }
   if (el.dataset.import != null && pendingImport) {

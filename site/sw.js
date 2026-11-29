@@ -1,6 +1,6 @@
 // Hors ligne : l'interface et les horaires déjà consultés restent disponibles.
-const CACHE = "ttm-v16";
-const SHELL = ["./", "index.html", "style.css?v=16", "app.js?v=16", "engine.js?v=16", "config.js?v=16", "manifest.webmanifest", "icon-192.png", "vendor/qrcode.js?v=16",
+const CACHE = "ttm-v17";
+const SHELL = ["./", "index.html", "style.css?v=17", "app.js?v=17", "engine.js?v=17", "config.js?v=17", "manifest.webmanifest", "icon-192.png", "vendor/qrcode.js?v=17",
   "fonts/inter_regular.otf", "fonts/inter_medium.otf", "fonts/inter_semibold.otf", "fonts/inter_bold.otf"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

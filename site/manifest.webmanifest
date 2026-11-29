@@ -1,6 +1,6 @@
 {
-  "name": "TaM to Move",
-  "short_name": "TaM to Move",
+  "name": "Time to Move",
+  "short_name": "Time to Move",
   "description": "Prochains passages TaM (Montpellier) à tes arrêts, en temps réel.",
   "start_url": "./",
   "scope": "./",
