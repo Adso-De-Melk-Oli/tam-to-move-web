@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=19";
-import { RELAIS } from "./config.js?v=19";
+import * as E from "./engine.js?v=20";
+import { RELAIS } from "./config.js?v=20";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -38,6 +38,14 @@ async function loadCatalog() {
 }
 
 const ligne = id => S.catalog && S.catalog.lignes.find(l => l.routeId === id);
+/**
+ * Compteur anonyme (tableau de bord privé) : « +1 » sur un événement, sans cookie, sans identifiant,
+ * sans rien sur tes arrêts ni ta position. Désactivable sur la page Confidentialité (« Ne pas être compté »).
+ */
+function compte(e) {
+  try { if (!RELAIS || localStorage.getItem("ttm.nocompte") === "1") return; } catch (x) { return; }
+  try { fetch(RELAIS + "/w?e=" + e, { mode: "cors", keepalive: true, cache: "no-store" }).catch(() => {}); } catch (x) {}
+}
 // Ouvert depuis l'appli Android (liens « ?app ») : rien sur les dons
 const APP = /[?&]app\b/.test(location.search) || (() => { try { return sessionStorage.getItem("ttm.app") === "1"; } catch (e) { return false; } })();
 try { if (APP) sessionStorage.setItem("ttm.app", "1"); } catch (e) {}
@@ -654,7 +662,7 @@ function toast(msg) {
 document.addEventListener("click", async e => {
   const pan = e.target.closest("[data-pan]");
   if (pan) { S.panneau = pan.dataset.pan === "1"; render(); return; }
-  if (e.target.closest("[data-pos]")) { suivrePosition(); return; }
+  if (e.target.closest("[data-pos]")) { compte("pos"); suivrePosition(); return; }
   const vc = e.target.closest("[data-vers]");
   if (vc) { const f = S.favoris[+vc.dataset.vers]; if (f) { if (vc.dataset.v) f.vers = vc.dataset.v; else delete f.vers; save(); render(); } return; }
   if (e.target.closest("[data-annuler]")) { S.dialogue = null; render(); return; }
@@ -685,7 +693,7 @@ document.addEventListener("click", async e => {
     const q = stationQuais(stationName() || "").find(x => x.key === el.dataset.addq);
     if (!q || S.favoris.some(f => f.key === q.key)) return;
     if (S.favoris.length >= MAX) return toast("10 arrêts maximum : retires-en un d'abord.");
-    S.favoris.push(q); save(); toast(`Ajouté : ${q.short} → ${q.headsign.split(" · ")[0]}`); refresh();
+    S.favoris.push(q); save(); compte("ajout"); toast(`Ajouté : ${q.short} → ${q.headsign.split(" · ")[0]}`); refresh();
     return;
   }
   if (el.dataset.del != null) {
@@ -706,6 +714,7 @@ document.addEventListener("click", async e => {
 });
 function ajouter(l, d, s, vers) {
   if (S.favoris.length >= MAX) return toast("10 arrêts maximum : retires-en un d'abord.");
+  compte("ajout");
   S.favoris.push(quaiDe(l, d, s, vers));
   save(); toast(`Ajouté : ${l.short} · ${s.name}${vers ? " · vers " + vers.split(" - ")[0] : ""}`);
   location.hash = S.ajoutFrom || "#/arrets";
@@ -721,6 +730,7 @@ addEventListener("hashchange", e => {
   // D'où vient-on pour ajouter un arrêt ? (accueil ou « Mes arrêts ») : on y revient ensuite
   S.dialogue = null;
   const de = (e.oldURL.split("#")[1] || "/"), vers = location.hash.slice(1);
+  if (vers.startsWith("/suivi/")) compte("suivi");
   if (vers === "/ajout" && (de === "/" || de === "/arrets")) S.ajoutFrom = "#" + de; render(); scrollTo(0, 0); if (arriveeInfo() || stationName()) refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
@@ -728,6 +738,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 render();
 loadCatalog().then(refresh);
+// Compteur anonyme : une ouverture, et un navigateur par jour (repère de date gardé ici, rien d'autre)
+compte(arriveeInfo() ? "jarrive" : "ouv");
+try { const j = new Date().toDateString(); if (localStorage.getItem("ttm.vu") !== j) { localStorage.setItem("ttm.vu", j); compte("nav"); } } catch (x) {}
+if (location.hash.startsWith("#/suivi/")) compte("suivi");
 // Position déjà autorisée lors d'une visite précédente : « Tu l'as / Raté » sans redemander
 try {
   if (localStorage.getItem("ttm.position") === "1") suivrePosition();
