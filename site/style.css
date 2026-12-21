@@ -195,3 +195,4 @@ h1.t2{font-size:30px;letter-spacing:-.6px;line-height:36px}
 .pied{text-align:center;padding:28px 8px 12px;color:var(--sec);font-size:13px;display:grid;gap:6px;line-height:1.45}
 .pied strong{color:var(--label)}
 .pied p{margin:0}
+.card .par{font-size:13px;color:var(--sec);margin:2px 0 0 46px}

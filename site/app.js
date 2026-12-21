@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=20";
-import { RELAIS } from "./config.js?v=20";
+import * as E from "./engine.js?v=21";
+import { RELAIS } from "./config.js?v=21";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -49,10 +49,18 @@ function compte(e) {
 // Ouvert depuis l'appli Android (liens « ?app ») : rien sur les dons
 const APP = /[?&]app\b/.test(location.search) || (() => { try { return sessionStorage.getItem("ttm.app") === "1"; } catch (e) { return false; } })();
 try { if (APP) sessionStorage.setItem("ttm.app", "1"); } catch (e) {}
+/** Ligne en boucle (tram 4, « Sens A · via Restanque ») vue depuis un arrêt : « Garcia Lorca · Sens A · par Corum » */
+function sensDepuis(d, stopId) {
+  if (!d || !d.headsign.includes(" · via ") || !d.terminus) return d ? d.headsign : null;
+  const i = d.stops.findIndex(x => x.id === stopId);
+  const suiv = i >= 0 ? d.stops.slice(i + 1).find(x => norm(x.name) !== norm(d.stops[i].name)) : null;
+  return `${d.terminus} · ${d.headsign.split(" · via ")[0]}` + (suiv ? ` · par ${suiv.name}` : "");
+}
+const titreQ = f => f.vers || sensDepuis(dirDe(f.routeId, f.dir), f.stopId) || f.headsign;
 const dirDe = (routeId, dir) => { const l = ligne(routeId); return l && l.directions.find(x => x.dir === dir); };
 const stopDe = (routeId, dir, stopId) => { const d = dirDe(routeId, dir); return d && d.stops.find(x => x.id === stopId); };
 const quaiDe = (l, d, st, vers) => ({ key: E.quaiKey(l.routeId, d.dir, st.id), routeId: l.routeId, short: l.short, color: l.color, textColor: l.textColor,
-  type: l.type, dir: d.dir, stopId: st.id, stopName: st.name, headsign: d.headsign, lat: st.lat, lon: st.lon, ...(vers ? { vers } : {}) });
+  type: l.type, dir: d.dir, stopId: st.id, stopName: st.name, headsign: sensDepuis(d, st.id) || d.headsign, lat: st.lat, lon: st.lon, ...(vers ? { vers } : {}) });
 function capDe(stops, i) {
   const [a, b] = i + 1 < stops.length ? [stops[i], stops[i + 1]] : [stops[i - 1], stops[i]];
   if (!a || !b || !a.lat || !b.lat) return null;
@@ -315,9 +323,9 @@ function viewHome() {
     }).join("")}</div>` : "";
     const st = stopDe(f.routeId, f.dir, f.stopId);
     h += `<a class="card" href="#/suivi/${encodeURIComponent(f.key)}" style="color:inherit">
-      <div class="row">${pill(f)}<div class="grow row" style="gap:6px;min-width:0"><div class="stop ell">→ ${nice(f.vers || f.headsign)}</div>${st && st.pmr === 1 ? PMR : ""}</div>
+      <div class="row">${pill(f)}<div class="grow row" style="gap:6px;min-width:0"><div class="stop ell">→ ${nice(titreQ(f).split(" · par ")[0])}</div>${st && st.pmr === 1 ? PMR : ""}</div>
       ${chip && (first || !rep) ? `<span class="chip" style="color:${chip[1]};background:color-mix(in srgb,${chip[1]} 14%,transparent)">${chip[0]}</span>` : ""}</div>
-      ${body}${next}</a>`;
+      ${titreQ(f).includes(" · par ") ? `<div class="par">par ${nice(titreQ(f).split(" · par ")[1])}</div>` : ""}${body}${next}</a>`;
   }
   }
   // Ajouter un arrêt sans passer par « Modifier »
