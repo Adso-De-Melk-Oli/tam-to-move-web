@@ -58,9 +58,11 @@ def build(z, out):
     for r in rows(z, "trips.txt"):
         trips[r["trip_id"]] = (r.get("route_id", ""), r.get("service_id", ""), int(r.get("direction_id") or 0))
         girouette[r["trip_id"]] = (r.get("trip_headsign") or "").strip()
-    names, pos = {}, {}
+    names, pos, pmr = {}, {}, {}
     for r in rows(z, "stops.txt"):
         names[r["stop_id"]] = r.get("stop_name", "")
+        if r.get("wheelchair_boarding") in ("1", "2"):
+            pmr[r["stop_id"]] = int(r["wheelchair_boarding"])
         try:
             pos[r["stop_id"]] = (round(float(r["stop_lat"]), 6), round(float(r["stop_lon"]), 6))
         except (KeyError, ValueError):
@@ -100,7 +102,7 @@ def build(z, out):
     for tid in st:
         route, service, d = trips[tid]
         by_line[(route, d)].append(tid)
-    rep = {}
+    rep, frequents = {}, {}
     for k, ids in by_line.items():
         pool = [t for t in ids if trips[t][1] in active] or ids
         groups = defaultdict(list)
@@ -113,6 +115,7 @@ def build(z, out):
         ok = [g for g in groups.values() if len(g) >= seuil] or list(groups.values())
         best = max(sorted(ok, key=min), key=lambda g: (len(st[g[0]]), len(g)))
         rep[k] = min(best)
+        frequents[k] = [min(g) for g in ok]
 
     lignes, used_by_route = [], {}
     for rid, m in routes.items():
@@ -126,11 +129,21 @@ def build(z, out):
             for s in seq[:-1]:
                 if s not in stops:
                     stops.append(s)
+            # Lignes à branches (tram 3 : Pérols / Lattes Centre) : on ajoute les arrêts des autres parcours
+            # fréquents à la suite de leur arrêt précédent, pour que chaque branche ait ses arrêts
+            for autre in frequents.get((rid, d), []):
+                aseq = [x[1] for x in st[autre]][:-1]
+                for i, s2 in enumerate(aseq):
+                    if s2 in stops:
+                        continue
+                    prev = next((aseq[j] for j in range(i - 1, -1, -1) if aseq[j] in stops), None)
+                    stops.insert(stops.index(prev) + 1 if prev else 0, s2)
             idx = {s: i for i, s in enumerate(stops)}
             dirs.append({"dir": d, "headsign": pretty(names.get(seq[-1], "?")), "terminus": pretty(names.get(seq[-1], "?")), "terminusId": seq[-1],
                          "stops": [dict({"id": s, "name": pretty(names.get(s, s))},
-                                    **({"lat": pos[s][0], "lon": pos[s][1]} if s in pos else {})) for s in stops]})
-            tl = []
+                                    **({"lat": pos[s][0], "lon": pos[s][1]} if s in pos else {}),
+                                    **({"pmr": pmr[s]} if s in pmr else {})) for s in stops]})
+            tl, dests, servis, compte = [], [], defaultdict(set), defaultdict(int)
             for t2, v in st.items():
                 if trips[t2][0] != rid or trips[t2][2] != d:
                     continue
@@ -140,9 +153,25 @@ def build(z, out):
                     if s in idx and s != last and t is not None and times[idx[s]] is None:
                         times[idx[s]] = t
                 if any(x is not None for x in times):
-                    tl.append([trips[t2][1], t2, times])
+                    # Destination de chaque course (dernier arrêt) : sous chaque horaire, et pour les branches
+                    nom = pretty(names.get(last, "?"))
+                    if nom not in dests:
+                        dests.append(nom)
+                    compte[nom] += 1
+                    servis[nom].update(i for i, x in enumerate(times) if x is not None)
+                    tl.append([trips[t2][1], t2, times, dests.index(nom)])
             tl.sort(key=lambda x: min(t for t in x[2] if t is not None))
-            ddata[str(d)] = {"stops": stops, "trips": tl}
+            ddata[str(d)] = {"stops": stops, "trips": tl, "dests": dests}
+            # Destinations principales (au moins 25 % des courses) et branches : arrêts propres à chacune
+            tot = sum(compte.values()) or 1
+            principales = sorted([n for n, c in compte.items() if c * 4 >= tot], key=lambda n: -compte[n])
+            x = dirs[-1]
+            if len(principales) >= 2:
+                x["headsign"] = " / ".join(principales[:2])
+                commun = set.intersection(*(servis[n] for n in principales))
+                br = [{"vers": n, "stops": [stops[i] for i in sorted(servis[n] - commun)]} for n in principales]
+                # (une branche peut n'avoir que son terminus : on propose quand même « Seulement vers »)
+                x["branches"] = br
         # Lignes en boucle (tram 4) : deux sens vers le même terminus → girouette propre au sens
         # (« Garcia Lorca A » → « Sens A »), puis le premier arrêt desservi : « Sens A · via … »
         if len(dirs) == 2 and norm(dirs[0]["headsign"]) == norm(dirs[1]["headsign"]):
@@ -168,6 +197,15 @@ def build(z, out):
             lignes.append({"routeId": rid, "short": m["short"], "long": m["long"], "color": m["color"],
                            "textColor": m["text"], "type": m["type"], "directions": dirs, "file": safe(rid)})
             used_by_route[rid] = ddata
+    # Travaux : « Substitution Ligne 1 » → bus de remplacement du tram 1 (relié par la page à ses arrêts)
+    import re
+    for l in lignes:
+        m = re.search(r"(?i)(substitution|remplacement)\D*?(\w+)\s*$", l["long"] or "")
+        if m:
+            num = m.group(2)
+            rem = next((o for o in lignes if o["short"] == num and o["routeId"] != l["routeId"]), None)
+            l["remplace"] = num
+            l["long"] = "Bus de remplacement du " + ("tram" if rem and rem["type"] == 0 else "bus") + " " + num
     lignes.sort(key=lambda l: (0 if l["type"] == 0 else 1, int(l["short"]) if l["short"].isdigit() else 999, l["short"]))
 
     services = {}

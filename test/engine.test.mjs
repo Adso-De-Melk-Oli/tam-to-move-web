@@ -100,4 +100,21 @@ test("j'arrive", () => {
   // Même lien que l'appli Android
   assert.equal(E.encodeArrivee({ ...a, eta: 123 }), Buffer.from("6-B~0~VIA1~T1~Olivier~123").toString("base64url"));
 });
+test("courses renumérotées la nuit, annulées, doublons (comme l'appli)", () => {
+  const q = Q(0, "PEY1");
+  const th = E.scheduled(rd, q, now - 3600, now + 86400).filter(p => p.time >= now);
+  assert.ok(th.length >= 1);
+  const t0 = th[0].time;
+  // Course inconnue (nouveau numéro) à 2 min de l'horaire : rattachée, pas affichée en plus
+  const rt = { preds: { [q.key]: [{ trip: "NOUVEAU", time: t0 + 120, canceled: false }, { trip: "DOUBLE", time: t0 + 150, canceled: false }, { trip: "ANNULE", time: t0 + 600, canceled: true }] },
+    passed: new Set(), fetchedAt: now, feedTime: now, inFeed: new Set(["NOUVEAU", "DOUBLE", "ANNULE"]) };
+  const b = E.board(rd, rt, now, q, 10);
+  const proches = b.passages.filter(p => Math.abs(p.time - t0) <= 600 && !p.canceled);
+  assert.equal(proches.length, 1);
+  assert.ok(proches[0].realtime && proches[0].trip === "NOUVEAU");
+  assert.ok(!b.passages.some(p => p.trip === "ANNULE"));
+  // Destination de chaque passage (dernier arrêt de la course)
+  assert.ok(E.board(rd, null, now, q).passages.every(p => typeof p.vers === "string"));
+});
+
 console.log(`${n} tests réussis`);

@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=17";
-import { RELAIS } from "./config.js?v=17";
+import * as E from "./engine.js?v=18";
+import { RELAIS } from "./config.js?v=18";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -38,6 +38,89 @@ async function loadCatalog() {
 }
 
 const ligne = id => S.catalog && S.catalog.lignes.find(l => l.routeId === id);
+// Ouvert depuis l'appli Android (liens « ?app ») : rien sur les dons
+const APP = /[?&]app\b/.test(location.search) || (() => { try { return sessionStorage.getItem("ttm.app") === "1"; } catch (e) { return false; } })();
+try { if (APP) sessionStorage.setItem("ttm.app", "1"); } catch (e) {}
+const dirDe = (routeId, dir) => { const l = ligne(routeId); return l && l.directions.find(x => x.dir === dir); };
+const stopDe = (routeId, dir, stopId) => { const d = dirDe(routeId, dir); return d && d.stops.find(x => x.id === stopId); };
+const quaiDe = (l, d, st, vers) => ({ key: E.quaiKey(l.routeId, d.dir, st.id), routeId: l.routeId, short: l.short, color: l.color, textColor: l.textColor,
+  type: l.type, dir: d.dir, stopId: st.id, stopName: st.name, headsign: d.headsign, lat: st.lat, lon: st.lon, ...(vers ? { vers } : {}) });
+function capDe(stops, i) {
+  const [a, b] = i + 1 < stops.length ? [stops[i], stops[i + 1]] : [stops[i - 1], stops[i]];
+  if (!a || !b || !a.lat || !b.lat) return null;
+  const k = Math.cos(a.lat * Math.PI / 180); return [(b.lon - a.lon) * k, b.lat - a.lat];
+}
+/** Arrêt de ton favori : dans le catalogue, sinon d'après les coordonnées gardées à l'ajout (arrêt retiré du parcours) */
+function ici(f) { const st = stopDe(f.routeId, f.dir, f.stopId); return st && st.lat ? st : f.lat ? { id: f.stopId, lat: f.lat, lon: f.lon } : null; }
+
+// ---------------------------------------------------------------- Travaux (comme l'appli)
+// Ligne « Substitution Ligne X » : son arrêt le plus proche (400 m au plus), dans le même sens, remplace ton tram.
+const remplCache = new Map();
+function remplacant(f) {
+  if (!S.catalog) return null;
+  if (remplCache.has(f.key)) return remplCache.get(f.key);
+  let res = null;
+  const subs = S.catalog.lignes.filter(x => x.remplace === f.short && x.routeId !== f.routeId);
+  const d = dirDe(f.routeId, f.dir), p = ici(f);
+  if (subs.length && p) {
+    const j = d ? d.stops.findIndex(x => x.id === f.stopId) : -1, sens = j >= 0 ? capDe(d.stops, j) : null;
+    let best = 400;
+    for (const sl of subs) for (const sd of sl.directions) sd.stops.forEach((st, i) => {
+      if (!st.lat) return;
+      const m = distM(p.lat, p.lon, st.lat, st.lon), c = capDe(sd.stops, i);
+      if (m < best && (!sens || !c || sens[0] * c[0] + sens[1] * c[1] > 0)) { best = m; res = { q: quaiDe(sl, sd, st), m: Math.round(m) }; }
+    });
+  }
+  remplCache.set(f.key, res); return res;
+}
+/** Arrêts voisins de la même ligne et du même sens (800 m au plus), du plus proche au plus loin */
+function voisins(f) {
+  const l = ligne(f.routeId), d = dirDe(f.routeId, f.dir), p = ici(f);
+  if (!l || !d || !p) return [];
+  let j = d.stops.findIndex(x => x.id === f.stopId);
+  const idx = j >= 0 ? [j - 1, j + 1, j - 2, j + 2]
+    : (() => { const k = d.stops.reduce((b, st, i) => st.lat && (b < 0 || distM(p.lat, p.lon, st.lat, st.lon) < distM(p.lat, p.lon, d.stops[b].lat, d.stops[b].lon)) ? i : b, -1); return [k - 1, k, k + 1]; })();
+  return idx.filter(i => i >= 0 && i < d.stops.length && d.stops[i].lat && d.stops[i].id !== f.stopId)
+    .map(i => ({ q: quaiDe(l, d, d.stops[i]), m: Math.round(distM(p.lat, p.lon, d.stops[i].lat, d.stops[i].lon)) }))
+    .filter(v => v.m <= 800).sort((a, b) => a.m - b.m);
+}
+const finCache = new Map();
+/** Dernier jour où le bus de remplacement circule à cet arrêt (4 mois au plus) */
+function finRemplacement(q) {
+  const rd = S.routes[q.routeId], dd = rd && rd.dirs[String(q.dir)];
+  if (!dd) return null;
+  const today = new Date(S.now * 1000), k = q.key + "|" + today.toDateString();
+  if (finCache.has(k)) return finCache.get(k);
+  const i = dd.stops.indexOf(q.stopId), svc = new Set(dd.trips.filter(t => t[2][i] != null).map(t => t[0]));
+  let fin = null;
+  for (let n = 0; n <= 120; n++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
+    if ([...E.activeServices(rd, d)].some(x => svc.has(x))) fin = d;
+  }
+  finCache.set(k, fin); return fin;
+}
+/** Quais à suivre en temps réel : tes favoris, leurs bus de remplacement et leurs arrêts de report */
+function quaisSuivis() {
+  const out = [...S.favoris];
+  for (const f of S.favoris) { const r = remplacant(f); if (r) out.push(r.q); for (const v of voisins(f)) out.push(v.q); }
+  return out.filter((q, i) => out.findIndex(x => x.key === q.key) === i);
+}
+/** Tableau d'un favori, travaux compris */
+function boardQ(f, count = 5) {
+  const rt = live() ? S.rt : null, now = S.now;
+  const b = E.board(S.routes[f.routeId], rt, now, f, count);
+  const first = b.passages.find(p => !p.canceled);
+  const r = remplacant(f);
+  if (r && S.routes[r.q.routeId] && (!first || first.time - now > 45 * 60)) {
+    const sb = E.board(S.routes[r.q.routeId], rt, now, r.q, count), sf = sb.passages.find(p => !p.canceled);
+    if (sf && (!first || sf.time < first.time)) return { ...sb, quai: f, remplacement: { quai: r.q, metres: r.m, jusquau: finRemplacement(r.q) } };
+  }
+  if (!first && S.routes[f.routeId]) for (const v of voisins(f)) {
+    const p = E.board(S.routes[v.q.routeId], rt, now, v.q, 1).passages.find(x => !x.canceled);
+    if (p) return { ...b, nonDesservi: { quai: v.q, metres: v.m, prochain: p } };
+  }
+  return b;
+}
 const norm = s => String(s || "").normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Toutes les lignes et sens qui partent d'un arrêt (même nom) */
@@ -57,7 +140,7 @@ const stationName = () => { const p = location.hash.slice(1).split("/").filter(B
 async function loadRoutes() {
   const arr = arriveeInfo();
   const st = stationName();
-  const need = [...new Set([...S.favoris.map(f => f.routeId), ...(arr ? [arr.routeId] : []), ...(st ? stationQuais(st).map(q => q.routeId) : [])])].filter(id => !S.routes[id]);
+  const need = [...new Set([...quaisSuivis().map(f => f.routeId), ...(arr ? [arr.routeId] : []), ...(st ? stationQuais(st).map(q => q.routeId) : [])])].filter(id => !S.routes[id]);
   await Promise.all(need.map(async id => {
     const l = ligne(id);
     try { S.routes[id] = await json(`data/r/${l ? l.file : id}.json`); } catch (e) {}
@@ -75,7 +158,7 @@ async function loadRealtime() {
     ]);
     if (ve) { try { S.vehicles = E.parseFeed(new Uint8Array(ve)).vehicles; } catch (e) {} }
     S.feed = E.parseFeed(new Uint8Array(tu));
-    S.rt = E.predictions(S.routes, S.favoris, S.feed, now);
+    S.rt = E.predictions(S.routes, quaisSuivis(), S.feed, now);
     S.rtAt = now;
     if (al) S.alerts = E.alerts(S.favoris, E.parseFeed(new Uint8Array(al)), now);
   } catch (e) { /* flux muet : on garde le dernier état, puis bascule en théorique */ }
@@ -109,8 +192,45 @@ function glyph(tram, size = 18) {
 }
 
 function boards() {
-  const rt = live() ? S.rt : null;
-  return S.favoris.map(f => E.board(S.routes[f.routeId], rt, S.now, f));
+  return S.favoris.map(f => boardQ(f));
+}
+
+/** « Vais-je l'avoir ? » : marche jusqu'à l'arrêt (ligne droite + 30 %, + 45 s) contre le temps avant le bus */
+function attrape(b) {
+  const pos = S.pos, now = S.now;
+  if (!pos || Date.now() - pos.at > 600000 || pos.acc > 150) return null;
+  const q = b.remplacement ? b.remplacement.quai : b.quai, st = ici(q);
+  if (!st) return null;
+  const d = distM(pos.lat, pos.lon, st.lat, st.lon);
+  if (d > 2000) return null;
+  const ps = b.passages.filter(p => !p.canceled && p.time >= now - 30), p = ps[0];
+  if (!p) return null;
+  const veh = q.type === 0 ? "tram" : "bus";
+  const dans = t => { const w = E.wait(t, now); return w === "Proche" ? "maintenant" : "dans " + w; };
+  if (d <= Math.max(80, pos.acc || 0)) return { n: "vert", t: "Tu y es", d: `tu es à l'arrêt · ${veh} ${dans(p.time)}` };
+  const walk = Math.round(d * 1.3 / (4.5 / 3.6)) + 45, min = Math.max(1, Math.ceil(walk / 60)), marge = p.time - now - walk;
+  if (!p.realtime) return { n: "gris", t: marge >= 0 ? "Sans doute" : "Juste", d: `${min} min de marche · horaire théorique, garde une marge` };
+  if (marge >= 120) return { n: "vert", t: "Tu l'as", d: `${min} min de marche · ${veh} ${dans(p.time)}` };
+  if (marge >= 0) return { n: "orange", t: "Presse le pas", d: `${min} min de marche · ${veh} ${dans(p.time)}, c'est juste` };
+  const s2 = ps.slice(1).find(x => x.time - now - walk >= 0);
+  return { n: "rouge", t: "Raté", d: s2 ? `le suivant à ${E.hour(s2.time)} (${dans(s2.time)}), tu l'as · ${min} min de marche` : `${min} min de marche` };
+}
+/** Au-delà de 6 h, « 07:18 » en grand et « demain » en dessous (pas de redite) */
+function deux(t, now) {
+  if (t - now >= 6 * 3600) { const j = E.hourWithDay(t, now).replace(E.hour(t), "").trim(); return [E.hour(t), j]; }
+  return [E.wait(t, now), E.hourWithDay(t, now)];
+}
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const metres = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+const arrets = n => n <= 1 ? `${n} arrêt` : `${n} arrêts`;
+const PMR = `<span class="pmr" title="Quai accessible en fauteuil roulant" aria-label="accessible"><svg viewBox="0 0 24 24" width="14" height="14" fill="#fff"><circle cx="12" cy="4.2" r="2"/><path d="M10.5 7.5h2.2l-.3 4.3h4.1l2.3 5.2-1.6.7-1.8-4.1h-4.7l.4-6.1zM9 10.6l.3 1.9a4.6 4.6 0 1 0 6.3 5.6l1.6.9A6.4 6.4 0 1 1 9 10.6z"/></svg></span>`;
+function suivrePosition() {
+  if (S.watch != null || !navigator.geolocation) return;
+  S.watch = navigator.geolocation.watchPosition(
+    p => { S.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy), at: Date.now() }; S.posErr = null; render(); },
+    e => { if (e.code === 1) { S.posErr = "Position refusée : autorise-la pour ce site dans ton navigateur."; try { localStorage.removeItem("ttm.position"); } catch (x) {} navigator.geolocation.clearWatch(S.watch); S.watch = null; render(); } },
+    { enableHighAccuracy: true, maximumAge: 30000, timeout: 30000 });
+  try { localStorage.setItem("ttm.position", "1"); } catch (x) {}
 }
 
 function status() {
@@ -123,8 +243,10 @@ function status() {
 
 function viewHome() {
   const now = S.now;
-  let h = `<div class="nav">${S.favoris.length ? `<a href="#/partage">Partager</a>` : "<span></span>"}<a class="action" href="#/arrets">Modifier</a></div>
-    <h1>Time to Move</h1><div class="subtitle">Bus et tram en direct · Métropole de Montpellier</div><div class="sub">${status()}</div>`;
+  let h = `<div class="nav"><span></span>${S.favoris.length ? `<a href="#/partage">Partager</a>` : ""}</div>
+    <h1>Time to Move <span class="beta">Bêta</span></h1><div class="subtitle">Bus, tram et bustram TaM en temps réel · Montpellier et alentours</div><div class="sub">${status()}</div>`;
+  if (S.favoris.length && !S.pos && S.watch == null && navigator.geolocation) h += `<button class="lien posbtn" data-pos>📍 Active ta position pour savoir si tu l'as</button>`;
+  else if (S.posErr && !S.pos && S.favoris.length) h += `<div class="dest" style="margin:0 0 10px">${esc(S.posErr)}</div>`;
   // Perturbations : doublons regroupés ; à partir de 2, un bandeau résumé qui ouvre le panneau
   const perturb = E.regrouperAlertes(S.alerts);
   if (perturb.length === 1) {
@@ -139,7 +261,7 @@ function viewHome() {
   if (!S.favoris.length) {
     h += `<div class="card" style="text-align:center;padding:26px 20px"><div style="font-size:40px">🚏</div>
       <div style="font-weight:600;font-size:17px;margin-top:6px">Bienvenue sur Time to Move</div>
-      <div class="dest" style="margin:8px 0 16px">Ajoute les arrêts que tu prends souvent : leurs prochains bus et trams s'affichent ici, en direct. Jusqu'à 10 arrêts, sur la ligne et dans le sens de ton choix. Ils restent dans ce navigateur.</div>
+      <div class="dest" style="margin:8px 0 16px">Ajoute les arrêts que tu prends souvent : leurs prochains bus et trams s'affichent ici, en direct. Jusqu'à 10 arrêts, sur la ligne et dans le sens de ton choix. Ils restent dans ce navigateur, même quand tu reviens plus tard.</div>
       <a class="btn" href="#/ajout">Ajouter ton premier arrêt</a></div>`;
   }
   // Cartes regroupées par arrêt ; le titre ouvre toutes les lignes de l'arrêt, la carte ouvre le suivi
@@ -148,33 +270,65 @@ function viewHome() {
     const g = groupes.find(x => norm(x.name) === norm(b.quai.stopName));
     if (g) g.items.push(b); else groupes.push({ name: b.quai.stopName, items: [b] });
   }
+  // Arrêt le plus proche de toi (à vol d'oiseau), comme dans l'appli
+  let proche = null;
+  if (S.pos && Date.now() - S.pos.at < 600000) for (const g of groupes) {
+    const p = ici(g.items[0].quai); if (!p) continue;
+    const m = distM(S.pos.lat, S.pos.lon, p.lat, p.lon);
+    if (m <= 1500 && (!proche || m < proche.m)) proche = { g, m };
+  }
   for (const g of groupes) {
-  h += `<a class="sthead" href="#/arret/${encodeURIComponent(g.name)}"><span class="sn">${nice(g.name)}</span><span class="all">Toutes les lignes ›</span></a>`;
+  h += `<a class="sthead" href="#/arret/${encodeURIComponent(g.name)}"><span class="sn">${nice(g.name)}${proche && proche.g === g && groupes.length > 1 ? `<span class="proche">➤ Le plus proche · ${metres(proche.m)} à vol d'oiseau</span>` : ""}</span><span class="all">Toutes les lignes ›</span></a>`;
   for (const b of g.items) {
     const f = b.quai, first = b.passages.find(p => !p.canceled);
     const chip = { DIRECT: ["Direct", "var(--live)"], THEORIQUE: ["Théorique", "var(--warn)"], NUIT: ["Nuit", "var(--sec)"] }[b.etat];
-    let body;
-    if (!first) body = `<div class="rep">${b.sansHoraires ? "Téléchargement des horaires…" : "Aucun passage prévu"}</div>`;
-    else if (b.etat === "NUIT") body = `<div class="night">Fin de service</div><div class="rep">Reprise vers ${E.hourWithDay(first.time, now)} · ${E.wait(first.time, now)}</div>`;
-    else body = `<div class="big"><span class="w ${first.realtime ? "" : "th"}">${first.realtime ? "" : "≈ "}${E.wait(first.time, now)}</span>
-      <span class="h">${first.realtime ? `<span class="dot live" style="width:7px;height:7px"></span>` : "vers "}${E.hourWithDay(first.time, now)}</span></div>`;
+    // Lignes à deux destinations (tram 3) sans filtre : la destination de chaque passage
+    const branches = b.destinations && b.destinations.length >= 2 && !f.vers;
+    const r = b.remplacement, rep = b.nonDesservi;
+    let body = "";
+    if (r) body += `<div class="trav"><b>${f.type === 0 ? "Tram remplacé par bus" : "Ligne remplacée par un bus"}${r.jusquau ? ` jusqu'au ${r.jusquau.getDate() === 1 ? "1er" : r.jusquau.getDate()} ${MOIS[r.jusquau.getMonth()]}` : ""}</b>
+      <span>Travaux · arrêt du bus ${norm(r.quai.stopName) === norm(f.stopName) ? `à ${metres(r.metres)}` : `: ${nice(r.quai.stopName)}, ${metres(r.metres)}`}</span></div>`;
+    if (!first && rep) body += `<div class="night">Arrêt non desservi</div><div class="rep">en ce moment, d'après la TaM</div>
+      <div class="report"><b>Arrêt le plus proche : ${nice(rep.quai.stopName)} · ${metres(rep.metres)}</b><span>prochain ${f.type === 0 ? "tram" : "bus"} ${esc(f.short)} : ${E.wait(rep.prochain.time, now)}${rep.prochain.time - now < 6 * 3600 ? ` (${E.hourWithDay(rep.prochain.time, now)})` : ""}</span></div>`;
+    else if (!first) body += `<div class="rep">${b.sansHoraires ? "Téléchargement des horaires…" : "Aucun passage prévu"}</div>`;
+    else if (b.etat === "NUIT") body += `<div class="night">Fin de service</div><div class="rep">Reprise vers ${E.hourWithDay(first.time, now)}${first.time - now < 6 * 3600 ? " · " + E.wait(first.time, now) : ""}</div>`;
+    else {
+      const [haut, bas] = deux(first.time, now);
+      body += `<div class="big">${r ? pill(r.quai) : ""}<span class="w ${first.realtime ? "" : "th"}">${first.realtime ? "" : "≈ "}${haut}</span>
+      <span class="h">${first.realtime ? `<span class="dot live" style="width:7px;height:7px"></span>` : ""}${esc(bas)}</span>${branches && first.vers ? `<span class="vers">vers ${short(first.vers)}</span>` : ""}</div>`;
+      const a = attrape(b);
+      if (a) body += `<div class="att ${a.n}"><i></i><span><b>${a.t}</b> · ${esc(a.d)}</span></div>`;
+    }
     const rest = b.passages.filter(p => p !== first).slice(0, 4);
-    const next = rest.length ? `<div class="line"></div><div class="next">${rest.map(p => p.canceled
-      ? `<div class="x"><b>Supprimé</b><span>${E.hour(p.time)}</span></div>`
-      : `<div><b class="${p.realtime ? "" : "th"}">${p.realtime ? "" : "≈ "}${E.wait(p.time, now)}</b><span>${E.hourWithDay(p.time, now)}</span></div>`).join("")}</div>` : "";
+    const next = first && rest.length ? `<div class="line"></div><div class="next">${rest.map(p => {
+      if (p.canceled) return `<div class="x"><b>Supprimé</b><span>${E.hour(p.time)}</span></div>`;
+      const [haut, bas] = deux(p.time, now);
+      return `<div><b class="${p.realtime ? "" : "th"}">${p.realtime ? "" : "≈ "}${haut}</b><span class="ell">${branches && p.vers ? short(p.vers) : esc(bas)}</span></div>`;
+    }).join("")}</div>` : "";
+    const st = stopDe(f.routeId, f.dir, f.stopId);
     h += `<a class="card" href="#/suivi/${encodeURIComponent(f.key)}" style="color:inherit">
-      <div class="row">${pill(f)}<div class="grow"><div class="stop ell">→ ${nice(f.headsign)}</div></div>
-      ${chip ? `<span class="chip" style="color:${chip[1]};background:color-mix(in srgb,${chip[1]} 14%,transparent)">${chip[0]}</span>` : ""}</div>
+      <div class="row">${pill(f)}<div class="grow row" style="gap:6px;min-width:0"><div class="stop ell">→ ${nice(f.vers || f.headsign)}</div>${st && st.pmr === 1 ? PMR : ""}</div>
+      ${chip && (first || !rep) ? `<span class="chip" style="color:${chip[1]};background:color-mix(in srgb,${chip[1]} 14%,transparent)">${chip[0]}</span>` : ""}</div>
       ${body}${next}</a>`;
   }
   }
   // Ajouter un arrêt sans passer par « Modifier »
-  if (S.favoris.length && S.favoris.length < MAX) h += `<a class="card addhome" href="#/ajout"><span class="plus">+</span><span class="grow">Ajouter un arrêt</span><span class="dest">${S.favoris.length}/${MAX}</span></a>`;
-  h += `<a class="card link" href="https://www.tam-voyages.com/fr" target="_blank" rel="noopener"><div><b>Site officiel TaM</b><span class="dest">tam-voyages.com · plans, tarifs, infos trafic</span></div><span style="color:var(--accent);font-size:20px">↗</span></a>
-    <a class="card link" href="${SITE}"><div><b>L'appli Time to Move</b><span class="dest">widget, alertes « Pars maintenant », « Ne rate pas ton arrêt » · bientôt sur Google Play</span></div><span style="color:var(--accent);font-size:20px">›</span></a>
-    <div class="foot">≈ heure approximative, d'après les horaires théoriques. Tes arrêts restent dans ce navigateur.</div>
-    <div class="foot t">Données TaM · Montpellier Méditerranée Métropole · licence ODbL</div>`;
+  if (S.favoris.length) h += `<div class="tuiles">
+    ${S.favoris.length < MAX ? `<a class="card tuile" href="#/ajout"><span class="rond plus">+</span><span><b>Ajouter</b><small>un arrêt · ${S.favoris.length}/${MAX}</small></span></a>`
+      : `<div class="card tuile off"><span class="rond plus">+</span><span><b>Liste complète</b><small>${MAX}/${MAX} arrêts</small></span></div>`}
+    <a class="card tuile" href="#/arrets"><span class="rond edit">✎</span><span><b>Modifier</b><small>ordre, sens, retirer</small></span></a></div>`;
+  h += `<div class="card android"><b>En plus sur l'appli Android</b><span class="dest">compte à rebours sur l'écran verrouillé · « Ne rate pas ton arrêt » · widget</span><span class="bientot">Bientôt sur Google Play</span></div>
+    <div class="foot">≈ heure approximative, d'après les horaires théoriques. Tes arrêts et réglages restent dans ce navigateur, rien n'est envoyé.</div>
+    <div class="foot t">Données TaM · Montpellier Méditerranée Métropole · licence ODbL · appli indépendante, non affiliée à la TaM</div>
+    ${APP ? "" : `<div data-don style="margin-top:14px">${cafe()}</div>`}`;
   return h;
+}
+
+/** Arrêt commun d'une ligne à branches : « Tous » ou « Vers X », modifiable à tout moment */
+function versChoix(q, i) {
+  const d = dirDe(q.routeId, q.dir);
+  if (!d || !d.branches || d.branches.some(b => b.stops.includes(q.stopId))) return "";
+  return `<div class="vchips">${[null, ...d.branches.map(b => b.vers)].map(v => `<button class="vchip ${(q.vers || null) === v ? "on" : ""}" data-vers="${i}" data-v="${esc(v || "")}">${v ? "Vers " + short(v) : "Tous"}</button>`).join("")}</div>`;
 }
 
 function viewArrets() {
@@ -183,7 +337,7 @@ function viewArrets() {
   if (f.length) {
     h += `<div class="group">${f.map((q, i) => `<div class="item">
       <button class="round del" data-del="${i}" aria-label="Retirer">–</button>${pill(q, true)}
-      <div class="grow"><div class="ell" style="font-weight:600;font-size:15px">${nice(q.stopName)}</div><div class="dest ell" style="font-size:12px">→ ${nice(q.headsign)}</div></div>
+      <div class="grow"><div class="ell" style="font-weight:600;font-size:15px">${nice(q.stopName)}</div><div class="dest ell" style="font-size:12px">→ ${nice(q.vers || q.headsign)}</div>${versChoix(q, i)}</div>
       <button class="round mv" data-mv="${i}" data-d="-1" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button>
       <button class="round mv" data-mv="${i}" data-d="1" ${i === f.length - 1 ? "disabled" : ""} aria-label="Descendre">↓</button></div>`).join("")}</div>
       <div class="gfoot">Les flèches règlent l'ordre d'affichage sur l'accueil.</div>`;
@@ -221,27 +375,43 @@ function viewSens(l) {
   if (l.directions.length === 1) { location.replace(`#/ajout/${encodeURIComponent(l.routeId)}/${l.directions[0].dir}`); return ""; }
   return `<div class="nav"><a href="#/ajout">‹ Lignes</a></div><h1>Quel sens ?</h1><div class="sub">Étape 2 sur 3 · ligne ${esc(l.short)}</div>
     <div class="group">${l.directions.map(d => `<a class="item" href="#/ajout/${encodeURIComponent(l.routeId)}/${d.dir}" style="color:inherit">${pill(l)}
-    <div class="grow"><div class="stop ell">→ ${nice(d.headsign)}</div><div class="dest">depuis ${nice(d.stops[0]?.name)} · ${d.stops.length} arrêts</div></div><span class="chev">›</span></a>`).join("")}</div>`;
+    <div class="grow"><div class="stop ell">→ ${nice(d.headsign)}</div><div class="dest">${d.branches ? `${d.branches.length} destinations` : `depuis ${nice(d.stops[0]?.name)} · ${arrets(d.stops.length)}`}</div></div><span class="chev">›</span></a>`).join("")}</div>`;
 }
 
 function viewArret(l, d) {
   const have = new Set(S.favoris.map(f => f.key));
-  return `<div class="nav"><a href="#/ajout/${encodeURIComponent(l.routeId)}">‹ ${l.directions.length > 1 ? "Sens" : "Lignes"}</a></div>
-    <h1>Quel arrêt ?</h1><div class="sub">Étape 3 sur 3 · ligne ${esc(l.short)} → ${nice(d.headsign)}</div>
-    <div class="group" style="--lc:#${esc(l.color)}">${d.stops.map((s, i) => {
+  const liste = stops => `<div class="group" style="--lc:#${esc(l.color)}">${stops.map((s, i) => {
       const k = E.quaiKey(l.routeId, d.dir, s.id), on = have.has(k);
-      return `<button class="st ${i === 0 ? "first" : ""} ${i === d.stops.length - 1 ? "last" : ""}" data-add="${esc(s.id)}" ${on ? "disabled" : ""}>
-        <span class="rail"></span><span class="grow ell" style="font-size:15px">${nice(s.name)}</span>${on ? `<span class="ok">✓</span>` : ""}</button>`;
-    }).join("")}</div><div class="gfoot">Touche un arrêt pour l'ajouter. Les arrêts déjà suivis sont cochés.</div>`;
+      return `<button class="st ${i === 0 ? "first" : ""} ${i === stops.length - 1 ? "last" : ""}" data-add="${esc(s.id)}" ${on ? "disabled" : ""}>
+        <span class="rail"></span><span class="grow ell" style="font-size:15px">${nice(s.name)}</span>${s.pmr === 1 ? PMR : ""}${on ? `<span class="ok">✓</span>` : ""}</button>`;
+    }).join("")}</div>`;
+  let h = `<div class="nav"><a href="#/ajout/${encodeURIComponent(l.routeId)}">‹ ${l.directions.length > 1 ? "Sens" : "Lignes"}</a></div>
+    <h1>Quel arrêt ?</h1><div class="sub">Étape 3 sur 3 · ligne ${esc(l.short)} → ${nice(d.headsign)}</div>`;
+  if (d.branches) {
+    // Ligne à branches : arrêts communs, puis ceux de chaque branche
+    const propres = new Set(d.branches.flatMap(b => b.stops));
+    h += `<div class="stitle">ARRÊTS COMMUNS</div>` + liste(d.stops.filter(s => !propres.has(s.id)));
+    for (const b of d.branches) if (b.stops.length) h += `<div class="stitle">BRANCHE ${esc(short(b.vers).toUpperCase())}</div>` + liste(d.stops.filter(s => b.stops.includes(s.id)));
+  } else h += liste(d.stops);
+  h += `<div class="gfoot">Touche un arrêt pour l'ajouter. Les arrêts déjà suivis sont cochés.</div>`;
+  if (S.dialogue) {
+    const g = S.dialogue;
+    h += `<div class="voile" data-annuler></div><div class="dialogue"><b>${nice(g.s.name)}</b><div class="dest" style="margin:4px 0 12px">Quels ${l.type === 0 ? "trams" : "bus"} afficher ?</div>
+      ${[null, ...d.branches.map(b => b.vers)].map(v => `<button class="radio ${(g.vers || null) === v ? "on" : ""}" data-choix="${esc(v || "")}"><i></i>${v ? "Seulement vers " + short(v) : `Tous les ${l.type === 0 ? "trams" : "bus"}`}</button>`).join("")}
+      <div class="dlg-b"><button class="lien" data-annuler>Annuler</button><button class="lien" data-ok><b>Ajouter</b></button></div></div>`;
+  }
+  return h;
 }
 
 function viewSuivi(key) {
   const f = S.favoris.find(x => x.key === key);
   if (!f) return `<div class="nav"><a href="#/">‹ Accueil</a></div><div class="msg">Arrêt introuvable.</div>`;
-  const now = S.now, b = E.board(S.routes[f.routeId], live() ? S.rt : null, now, f);
+  const now = S.now, b = boardQ(f);
   const ps = b.passages.filter(p => !p.canceled), first = ps[0];
-  const l = ligne(f.routeId), d = l && l.directions.find(x => x.dir === f.dir);
-  const t = d ? E.track(f, d.stops, live() ? S.feed : null, b.passages, now, 4, 4, 4, live() ? S.vehicles : []) : null;
+  // Travaux : on suit le bus de remplacement, sur son propre parcours
+  const tq = b.remplacement ? b.remplacement.quai : f;
+  const l = ligne(tq.routeId), d = l && l.directions.find(x => x.dir === tq.dir);
+  const t = d ? E.track(tq, d.stops, live() ? S.feed : null, b.passages, now, 4, 4, 4, live() ? S.vehicles : []) : null;
   const tram = f.type === 0;
   let h = `<div class="nav"><a href="#/">‹ Accueil</a></div>
     <div class="row">${pill(f)}<h1 class="t2 ell">${short(f.stopName)}</h1></div>
@@ -278,7 +448,7 @@ function viewPartage() {
   let qr = "";
   try { const q = qrcode(0, "M"); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
   return `<div class="nav"><a href="#/arrets">‹ Mes arrêts</a></div><h1>Partager mes arrêts</h1>
-    <div class="sub">${S.favoris.length} arrêts et leur ordre</div>
+    <div class="sub">${arrets(S.favoris.length)} et leur ordre</div>
     <div class="card" style="text-align:center"><div class="qr">${qr}</div>
       <p class="dest" style="margin-top:12px;line-height:19px">Scanne ce code avec l'appareil photo de l'autre téléphone, ou ouvre le lien sur un autre appareil : tes arrêts y sont copiés.</p></div>
     <button class="btn" data-copy>Copier le lien</button>
@@ -297,7 +467,7 @@ function viewImport(payload) {
   });
   if (!pendingImport.length) return `<div class="nav"><a href="#/">‹ Accueil</a></div><div class="msg">Lien de partage illisible.</div>`;
   const have = new Set(S.favoris.map(f => f.key));
-  return `<div class="nav"><a href="#/">‹ Annuler</a></div><h1>Arrêts reçus</h1><div class="sub">${pendingImport.length} arrêt(s) partagé(s) avec toi</div>
+  return `<div class="nav"><a href="#/">‹ Annuler</a></div><h1>Arrêts reçus</h1><div class="sub">${pendingImport.length <= 1 ? `${pendingImport.length} arrêt partagé avec toi` : `${pendingImport.length} arrêts partagés avec toi`}</div>
     <div class="group">${pendingImport.map(q => `<div class="item">${pill(q, true)}<div class="grow"><div class="ell" style="font-weight:600;font-size:15px">${nice(q.stopName)}</div>
       <div class="dest ell" style="font-size:12px">→ ${nice(q.headsign)}</div></div>${have.has(q.key) ? `<span class="dest">déjà suivi</span>` : ""}</div>`).join("")}</div>
     <div style="height:16px"></div>
@@ -474,6 +644,13 @@ function toast(msg) {
 document.addEventListener("click", async e => {
   const pan = e.target.closest("[data-pan]");
   if (pan) { S.panneau = pan.dataset.pan === "1"; render(); return; }
+  if (e.target.closest("[data-pos]")) { suivrePosition(); return; }
+  const vc = e.target.closest("[data-vers]");
+  if (vc) { const f = S.favoris[+vc.dataset.vers]; if (f) { if (vc.dataset.v) f.vers = vc.dataset.v; else delete f.vers; save(); render(); } return; }
+  if (e.target.closest("[data-annuler]")) { S.dialogue = null; render(); return; }
+  const ch = e.target.closest("[data-choix]");
+  if (ch && S.dialogue) { S.dialogue.vers = ch.dataset.choix || null; render(); return; }
+  if (e.target.closest("[data-ok]") && S.dialogue) { const g = S.dialogue; S.dialogue = null; ajouter(g.l, g.d, g.s, g.vers); return; }
   const el = e.target.closest("[data-del],[data-mv],[data-add],[data-addq],[data-copy],[data-share],[data-import]");
   if (!el) return;
   if (el.dataset.copy != null) {
@@ -489,7 +666,8 @@ document.addEventListener("click", async e => {
     const base = replace ? [] : S.favoris;
     const add = pendingImport.filter(n => !base.some(f => f.key === n.key));
     S.favoris = [...base, ...add].slice(0, MAX); save();
-    toast(replace ? `Liste remplacée : ${S.favoris.length} arrêts` : `${Math.min(add.length, MAX - base.length)} arrêt(s) ajouté(s)`);
+    const nb = Math.min(add.length, MAX - base.length);
+    toast(replace ? `Liste remplacée : ${arrets(S.favoris.length)}` : nb <= 1 ? `${nb} arrêt ajouté` : `${nb} arrêts ajoutés`);
     pendingImport = null; location.hash = "#/"; refresh();
     return;
   }
@@ -510,13 +688,19 @@ document.addEventListener("click", async e => {
     const l = ligne(p[1]), d = l && l.directions.find(x => x.dir === +p[2]), s = d && d.stops.find(x => x.id === el.dataset.add);
     if (!s) return;
     if (S.favoris.length >= MAX) return toast("10 arrêts maximum : retires-en un d'abord.");
-    S.favoris.push({ key: E.quaiKey(l.routeId, d.dir, s.id), routeId: l.routeId, short: l.short, color: l.color, textColor: l.textColor,
-      type: l.type, dir: d.dir, stopId: s.id, stopName: s.name, headsign: d.headsign });
-    save(); toast(`Ajouté : ${l.short} · ${s.name}`);
-    location.hash = S.ajoutFrom || "#/arrets";
-    refresh();
+    // Ligne à branches : arrêt d'une seule branche → sa destination ; arrêt commun → on demande (« Tous » par défaut)
+    const br = d.branches && d.branches.find(b => b.stops.includes(s.id));
+    if (d.branches && !br) { S.dialogue = { l, d, s, vers: null }; render(); return; }
+    ajouter(l, d, s, br ? br.vers : null);
   }
 });
+function ajouter(l, d, s, vers) {
+  if (S.favoris.length >= MAX) return toast("10 arrêts maximum : retires-en un d'abord.");
+  S.favoris.push(quaiDe(l, d, s, vers));
+  save(); toast(`Ajouté : ${l.short} · ${s.name}${vers ? " · vers " + vers.split(" - ")[0] : ""}`);
+  location.hash = S.ajoutFrom || "#/arrets";
+  refresh();
+}
 document.addEventListener("input", e => {
   if (e.target.id !== "q") return;
   lastQuery = e.target.value;
@@ -525,6 +709,7 @@ document.addEventListener("input", e => {
 });
 addEventListener("hashchange", e => {
   // D'où vient-on pour ajouter un arrêt ? (accueil ou « Mes arrêts ») : on y revient ensuite
+  S.dialogue = null;
   const de = (e.oldURL.split("#")[1] || "/"), vers = location.hash.slice(1);
   if (vers === "/ajout" && (de === "/" || de === "/arrets")) S.ajoutFrom = "#" + de; render(); scrollTo(0, 0); if (arriveeInfo() || stationName()) refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -533,6 +718,11 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 render();
 loadCatalog().then(refresh);
+// Position déjà autorisée lors d'une visite précédente : « Tu l'as / Raté » sans redemander
+try {
+  if (localStorage.getItem("ttm.position") === "1") suivrePosition();
+  else if (navigator.permissions) navigator.permissions.query({ name: "geolocation" }).then(r => { if (r.state === "granted") suivrePosition(); }).catch(() => {});
+} catch (x) {}
 setInterval(() => { if (!document.hidden) refresh(); }, 30000);
 setInterval(() => { if (!document.hidden) render(); }, 15000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

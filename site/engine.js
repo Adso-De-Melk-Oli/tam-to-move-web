@@ -218,11 +218,12 @@ export function scheduled(rd, q, from, to) {
     if (start > to) break;
     const act = activeServices(rd, date);
     if (!act.size) continue;
-    for (const [svc, trip, times] of trips) {
+    const dests = rd.dirs[String(q.dir)].dests || [];
+    for (const [svc, trip, times, v] of trips) {
       const t = times[idx];
       if (t == null || !act.has(svc)) continue;
       const at = start + t;
-      if (at >= from && at <= to) out.push({ trip, time: at, realtime: false, canceled: false });
+      if (at >= from && at <= to) out.push({ trip, time: at, realtime: false, canceled: false, vers: v != null ? dests[v] || null : null });
     }
   }
   return out.sort((a, b) => a.time - b.time);
@@ -273,7 +274,7 @@ export function predictions(routeData, quais, feed, now) {
       if (time != null) preds[q.key].push({ trip: tu.tripId, time, canceled: tu.canceled });
     }
   }
-  return { preds, passed, fetchedAt: now, feedTime: feed.timestamp };
+  return { preds, passed, fetchedAt: now, feedTime: feed.timestamp, inFeed: new Set(feed.trips.map(t => t.tripId).filter(Boolean)) };
 }
 
 export const RT_MAX_AGE = 600;
@@ -281,30 +282,57 @@ export const FIN_SERVICE_GAP = 3000;
 export const rtUsable = (rt, now) => !!rt && now - rt.fetchedAt <= RT_MAX_AGE &&
   (rt.feedTime == null || now - rt.feedTime <= RT_MAX_AGE + 300);
 
-/** Tableau d'un quai : 5 prochains passages, temps réel prioritaire, théorique en secours. */
+/**
+ * Tableau d'un quai : prochains passages, temps réel prioritaire, théorique en secours.
+ * Mêmes règles que l'appli Android :
+ *  - la TaM renumérote ses courses chaque nuit : une course en direct inconnue des horaires est rattachée
+ *    au passage théorique le plus proche (10 min au plus) qui n'a pas de direct ;
+ *  - une course inconnue annulée est ignorée ; un « Supprimé » à moins de 3 min d'un direct inconnu est remplacé ;
+ *  - un même bus publié deux fois (direct à moins de 90 s d'un autre) n'est affiché qu'une fois ;
+ *  - lignes à branches : destination de chaque passage, filtre « Seulement vers » (q.vers).
+ */
 export function board(rd, rt, now, q, count = 5) {
   const sched = rd ? scheduled(rd, q, now - 3600, now + 8 * 86400) : [];
   const preds = rt ? rt.preds[q.key] || [] : [];
   const byTrip = new Map(preds.map(p => [p.trip, p]));
+  const inFeed = (rt && rt.inFeed) || new Set();
+  const known = new Set(sched.map(s => s.trip));
   const used = new Set(), merged = [];
   for (const p of sched) {
     const pr = byTrip.get(p.trip);
     if (pr && !used.has(p.trip) && Math.abs(pr.time - p.time) < 3 * 3600) {
       used.add(p.trip);
-      merged.push({ trip: p.trip, time: pr.time, realtime: true, canceled: pr.canceled });
+      merged.push({ trip: p.trip, time: pr.time, realtime: true, canceled: pr.canceled, vers: p.vers });
     } else if (!pr && rt && rt.passed.has(p.trip + "|" + q.key) && p.time < now + 7200) {
       continue;
     } else merged.push(p);
   }
-  for (const pr of preds) if (!used.has(pr.trip) && !sched.some(s => s.trip === pr.trip)) {
-    merged.push({ trip: pr.trip, time: pr.time, realtime: true, canceled: pr.canceled });
+  for (const pr of [...preds].sort((a, b) => a.time - b.time)) {
+    if (used.has(pr.trip) || known.has(pr.trip)) continue;
+    if (pr.canceled) continue;
+    let j = -1, best = 601;
+    merged.forEach((m, i) => {
+      if (m.realtime || m.canceled || byTrip.has(m.trip) || inFeed.has(m.trip)) return;
+      const d = Math.abs(m.time - pr.time); if (d < best) { best = d; j = i; }
+    });
+    if (j >= 0) { merged[j] = { trip: pr.trip, time: pr.time, realtime: true, canceled: false, vers: merged[j].vers }; used.add(pr.trip); continue; }
+    const c = merged.findIndex(m => m.canceled && Math.abs(m.time - pr.time) <= 180);
+    if (c >= 0) { merged[c] = { trip: pr.trip, time: pr.time, realtime: true, canceled: false, vers: merged[c].vers }; used.add(pr.trip); continue; }
+    if (merged.some(m => m.realtime && !m.canceled && Math.abs(m.time - pr.time) <= 90)) { used.add(pr.trip); continue; }
+    used.add(pr.trip);
+    merged.push({ trip: pr.trip, time: pr.time, realtime: true, canceled: false, vers: null });
   }
-  const upcoming = merged.filter(p => p.time >= now - 30).sort((a, b) => a.time - b.time);
+  let upcoming = merged.filter(p => p.time >= now - 30).sort((a, b) => a.time - b.time);
+  // Destinations des 3 prochaines heures, de la plus fréquente à la plus rare
+  const cnt = new Map();
+  for (const p of upcoming) if (!p.canceled && p.vers && p.time <= now + 3 * 3600) cnt.set(p.vers, (cnt.get(p.vers) || 0) + 1);
+  const destinations = cnt.size >= 2 ? [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]) : [];
+  if (q.vers) upcoming = upcoming.filter(p => !p.vers || p.vers === q.vers);
   const result = []; let n = 0;
   for (const p of upcoming) { if (n >= count) break; result.push(p); if (!p.canceled) n++; }
   const first = result.find(p => !p.canceled);
   const etat = !first ? "VIDE" : first.time - now > FIN_SERVICE_GAP ? "NUIT" : !rt ? "THEORIQUE" : "DIRECT";
-  return { quai: q, passages: result, etat, sansHoraires: !rd };
+  return { quai: q, passages: result, etat, sansHoraires: !rd, destinations };
 }
 
 const LINE_REF = /\b(?:ligne\s*|L|T)(\d{1,2})\b/gi;
