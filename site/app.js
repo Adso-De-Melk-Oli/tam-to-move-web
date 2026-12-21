@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=18";
-import { RELAIS } from "./config.js?v=18";
+import * as E from "./engine.js?v=19";
+import { RELAIS } from "./config.js?v=19";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -319,8 +319,8 @@ function viewHome() {
     <a class="card tuile" href="#/arrets"><span class="rond edit">✎</span><span><b>Modifier</b><small>ordre, sens, retirer</small></span></a></div>`;
   h += `<div class="card android"><b>En plus sur l'appli Android</b><span class="dest">compte à rebours sur l'écran verrouillé · « Ne rate pas ton arrêt » · widget</span><span class="bientot">Bientôt sur Google Play</span></div>
     <div class="foot">≈ heure approximative, d'après les horaires théoriques. Tes arrêts et réglages restent dans ce navigateur, rien n'est envoyé.</div>
-    <div class="foot t">Données TaM · Montpellier Méditerranée Métropole · licence ODbL · appli indépendante, non affiliée à la TaM</div>
-    ${APP ? "" : `<div data-don style="margin-top:14px">${cafe()}</div>`}`;
+    ${APP ? "" : `<div data-don style="margin-top:14px">${cafe()}</div>`}
+    ${pied()}`;
   return h;
 }
 
@@ -329,6 +329,16 @@ function versChoix(q, i) {
   const d = dirDe(q.routeId, q.dir);
   if (!d || !d.branches || d.branches.some(b => b.stops.includes(q.stopId))) return "";
   return `<div class="vchips">${[null, ...d.branches.map(b => b.vers)].map(v => `<button class="vchip ${(q.vers || null) === v ? "on" : ""}" data-vers="${i}" data-v="${esc(v || "")}">${v ? "Vers " + short(v) : "Tous"}</button>`).join("")}</div>`;
+}
+
+/** Même pied de page que l'accueil du site */
+function pied() {
+  return `<footer class="pied">
+    <p><strong>Time to Move</strong> · Montpellier · © 2026 Olivier P.</p>
+    <p>Application indépendante, non affiliée à la TaM ni à Montpellier Méditerranée Métropole · Site officiel de la TaM : <a href="https://www.tam-voyages.com" rel="noopener" target="_blank">tam-voyages.com</a></p>
+    <p>Données TaM sous licence ODbL · <a href="${SITE}confidentialite/">Politique de confidentialité</a> · <a href="${SITE}mentions-legales/">Mentions légales</a> · <a href="mailto:contact@time-to-move.fr">Contact</a>${APP ? "" : ` · <a href="${KOFI}" rel="noopener" target="_blank">Soutenir</a>`}</p>
+    <p><a href="${SITE}">time-to-move.fr</a></p>
+  </footer>`;
 }
 
 function viewArrets() {
