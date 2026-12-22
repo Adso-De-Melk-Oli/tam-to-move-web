@@ -245,7 +245,10 @@ export function predictions(routeData, quais, feed, now) {
       const sameLine = tu.routeId === q.routeId && (tu.dir == null || tu.dir === q.dir);
       if (!sched && !sameLine) continue;
       const idx = dd ? dd.stops.indexOf(q.stopId) : -1;
-      const exact = tu.stops.find(s => s.stopId === q.stopId);
+      // La TaM publie parfois deux fois le même arrêt dans une course : « sauté » puis avec une heure (vu le 22/12,
+      // tram 1 à Antigone) : on garde celui qui a une heure, sinon le tram réel disparaît
+      const ici = tu.stops.filter(s => s.stopId === q.stopId);
+      const exact = ici.find(s => !s.skipped && (s.depTime ?? s.arrTime) != null) || ici[0];
       if (exact && exact.skipped) continue;
       let time = exact ? (exact.depTime ?? exact.arrTime) : null;
       if (time == null && sched && idx >= 0 && sched[2][idx] != null) {
