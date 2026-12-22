@@ -130,6 +130,13 @@ function alert(id, r) {
     else if (f === 11 && w === 2) a.text = translated(r.sub());
     else r.skip(w);
   });
+  // Titre interne de la TaM (« TR/L17/Dev/ … SENSRUGBY ») : la première phrase du message devient le titre
+  if (a.header && (/\/\S*\//.test(a.header) || (!/[a-zà-ÿ]/.test(a.header) && /[\/_]|[A-Z]{2,}\d|\d[A-Z]{2,}/.test(a.header)))) {
+    const m = a.text.match(/^(.{8,140}?[.!])\s+([\s\S]+)$/);
+    if (!a.text) a.header = "";
+    else if (m) { a.header = m[1].replace(/\.$/, "").trim(); a.text = m[2].trim(); }
+    else { a.header = a.text.replace(/\.$/, "").trim(); a.text = ""; }
+  }
   return a;
 }
 
