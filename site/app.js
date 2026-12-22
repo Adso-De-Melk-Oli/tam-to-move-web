@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=23";
-import { RELAIS } from "./config.js?v=23";
+import * as E from "./engine.js?v=24";
+import { RELAIS } from "./config.js?v=24";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -264,7 +264,7 @@ function viewHome() {
   if (S.favoris.length && !S.pos && S.watch == null && navigator.geolocation) h += `<button class="lien posbtn" data-pos>📍 Active ta position pour savoir si tu l'as</button>`;
   else if (S.posErr && !S.pos && S.favoris.length) h += `<div class="dest" style="margin:0 0 10px">${esc(S.posErr)}</div>`;
   // Perturbations : doublons regroupés ; à partir de 2, un bandeau résumé qui ouvre le panneau
-  const perturb = E.regrouperAlertes(S.alerts);
+  const perturb = E.regrouperAlertes(S.alerts.filter(a => !a.upcoming));
   if (perturb.length === 1) {
     const g = perturb[0];
     h += `<button class="alert" data-pan="1"><div class="i">!</div><div><b>${esc(g.titre)}</b>${g.alert.text && !g.alert.text.startsWith(g.titre.replace(/…$/, "")) ? `<p>${esc(g.alert.text)}</p>` : ""}${finAlerte(g.alert.end) ? `<p class="fin">${finAlerte(g.alert.end)}</p>` : ""}</div></button>`;
@@ -321,6 +321,10 @@ function viewHome() {
       const [haut, bas] = deux(p.time, now);
       return `<div><b class="${p.realtime ? "" : "th"}">${p.realtime ? "" : "≈ "}${haut}</b><span class="ell">${branches && p.vers ? short(p.vers) : esc(bas)}</span></div>`;
     }).join("")}</div>` : "";
+    // Annonces « À venir » (7 jours) pour cette ligne ou cet arrêt
+    const avenir = S.alerts.filter(a => a.upcoming && (a.routes.includes(f.routeId) || a.stops.includes(f.stopId))).slice(0, 2);
+    if (avenir.length) body += avenir.map(a => { const k = f.key + "|" + a.id, ouv = S.avenirOuvert && S.avenirOuvert.has(k);
+      return `<div class="avenir" data-avenir="${esc(k)}" role="button" aria-expanded="${ouv}"><b>◷ À venir · ${quandAvenir(a)}</b><span>${esc(a.title)}${a.text && !ouv ? " ›" : ""}</span>${ouv && a.text ? `<p>${esc(a.text)}</p><p class="src">Source : TaM</p>` : ""}</div>`; }).join("");
     const st = stopDe(f.routeId, f.dir, f.stopId);
     h += `<a class="card" href="#/suivi/${encodeURIComponent(f.key)}" style="color:inherit">
       <div class="row">${pill(f)}<div class="grow row" style="gap:6px;min-width:0"><div class="stop ell">→ ${nice(titreQ(f).split(" · par ")[0])}</div>${st && st.pmr === 1 ? PMR : ""}</div>
@@ -555,6 +559,16 @@ function finAlerte(end) {
   if (jour(d) === jour(dem)) return `Jusqu'à demain ${h}`;
   return "Jusqu'au " + d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "Europe/Paris" }) + " à " + h;
 }
+/** « sam. 27/12, 13:00 – 18:30 » ; « demain, 13:00 – 18:30 » ; « aujourd'hui dès 21:00 » */
+function quandAvenir(a) {
+  const tz = { timeZone: "Europe/Paris" }, d = new Date(a.start * 1000), f = a.end ? new Date(a.end * 1000) : null;
+  const jour = x => x.toLocaleDateString("fr-FR", tz), h = x => x.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", ...tz });
+  const auj = new Date(S.now * 1000), dem = new Date((S.now + 86400) * 1000);
+  const j = jour(d) === jour(auj) ? "aujourd'hui" : jour(d) === jour(dem) ? "demain" : d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", ...tz });
+  if (!f) return `${j} dès ${h(d)}`;
+  if (jour(f) === jour(d)) return `${j}, ${h(d)} – ${h(f)}`;
+  return `${j} ${h(d)} → ${f.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", ...tz })} ${h(f)}`;
+}
 const alerteMienne = g => S.favoris.some(f => g.routes.includes(f.routeId) || g.stops.includes(f.stopId));
 function panneauAlertes(groupes) {
   const part = [["TES LIGNES", groupes.filter(alerteMienne)], ["RÉSEAU", groupes.filter(g => !alerteMienne(g))]];
@@ -668,6 +682,8 @@ function toast(msg) {
 // ---------------------------------------------------------------- Actions
 
 document.addEventListener("click", async e => {
+  const av = e.target.closest("[data-avenir]");
+  if (av) { e.preventDefault(); e.stopPropagation(); S.avenirOuvert = S.avenirOuvert || new Set(); const k = av.dataset.avenir; S.avenirOuvert.has(k) ? S.avenirOuvert.delete(k) : S.avenirOuvert.add(k); render(); return; }
   const pan = e.target.closest("[data-pan]");
   if (pan) { S.panneau = pan.dataset.pan === "1"; render(); return; }
   if (e.target.closest("[data-pos]")) { compte("pos"); suivrePosition(); return; }

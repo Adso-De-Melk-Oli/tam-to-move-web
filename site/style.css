@@ -196,3 +196,7 @@ h1.t2{font-size:30px;letter-spacing:-.6px;line-height:36px}
 .pied strong{color:var(--label)}
 .pied p{margin:0}
 .card .par{font-size:13px;color:var(--sec);margin:2px 0 0 46px}
+.avenir{display:block;margin-top:10px;padding:9px 11px;border-radius:10px;background:color-mix(in srgb,#3a78d8 14%,transparent);cursor:pointer}
+.avenir b{display:block;color:#1d4f91;font-size:13px}.avenir span{display:block;font-size:14px;font-weight:600;margin-top:2px}
+.avenir p{margin:6px 0 0;font-size:13px}.avenir .src{color:var(--sec);font-size:12px}
+@media (prefers-color-scheme:dark){.avenir b{color:#7fb0ff}}

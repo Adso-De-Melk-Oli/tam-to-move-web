@@ -357,10 +357,12 @@ export function alerts(quais, feed, now) {
       const refs = [...(a.header + " " + a.text).matchAll(LINE_REF)].map(m => m[1]);
       network = !refs.length || refs.some(r => shorts.has(r));
     }
-    const active = !a.periods.length || a.periods.some(([s, e]) => (e == null || e >= now) && (s == null || s <= now + 86400));
-    if ((direct || network) && active && (a.header || a.text)) {
-      const p = a.periods.find(([, e]) => e == null || e >= now);
-      out.push({ id: a.id || a.header, title: a.header || "Info trafic", text: a.text, end: p ? p[1] : null, routes: a.routes, stops: a.stops });
+    // En cours, ou annoncée pour les 7 prochains jours (« À venir » : match, travaux du week-end…)
+    const enCours = !a.periods.length ? [null, null] : a.periods.find(([s, e]) => (e == null || e >= now) && (s == null || s <= now));
+    const prochaine = enCours ? null : a.periods.filter(([s]) => s != null && s > now && s <= now + 7 * 86400).sort((x, y) => x[0] - y[0])[0];
+    const p = enCours || prochaine;
+    if ((direct || network) && p && (a.header || a.text)) {
+      out.push({ id: a.id || a.header, title: a.header || "Info trafic", text: a.text, start: p[0], end: p[1], upcoming: !enCours, routes: a.routes, stops: a.stops });
     }
   }
   return out.filter((a, i) => out.findIndex(b => b.id === a.id) === i);
