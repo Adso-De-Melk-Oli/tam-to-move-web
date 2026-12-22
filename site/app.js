@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=21";
-import { RELAIS } from "./config.js?v=21";
+import * as E from "./engine.js?v=22";
+import { RELAIS } from "./config.js?v=22";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
