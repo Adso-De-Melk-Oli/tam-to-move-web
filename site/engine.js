@@ -312,7 +312,7 @@ export function board(rd, rt, now, q, count = 5) {
     const pr = byTrip.get(p.trip);
     if (pr && !used.has(p.trip) && Math.abs(pr.time - p.time) < 3 * 3600) {
       used.add(p.trip);
-      merged.push({ trip: p.trip, time: pr.time, realtime: true, canceled: pr.canceled, vers: p.vers });
+      merged.push({ trip: p.trip, time: pr.time, realtime: true, canceled: pr.canceled, vers: p.vers, sched: p.time });
     } else if (!pr && rt && rt.passed.has(p.trip + "|" + q.key) && p.time < now + 7200) {
       continue;
     } else merged.push(p);
