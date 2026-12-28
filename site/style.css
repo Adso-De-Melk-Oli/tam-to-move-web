@@ -200,3 +200,20 @@ h1.t2{font-size:30px;letter-spacing:-.6px;line-height:36px}
 .avenir b{display:block;color:#1d4f91;font-size:13px}.avenir span{display:block;font-size:14px;font-weight:600;margin-top:2px}
 .avenir p{margin:6px 0 0;font-size:13px}.avenir .src{color:var(--sec);font-size:12px}
 @media (prefers-color-scheme:dark){.avenir b{color:#7fb0ff}}
+
+/* Correspondances sur le tracé (comme l'appli) */
+.tr{padding-right:var(--res,14px)}
+.tr .nm{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap}
+.tr .nm>span{display:inline-block}
+.tr .nm.long{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
+.tr .nm.long>span{animation:nmdef linear infinite alternate}
+@keyframes nmdef{0%,15%{transform:none}85%,100%{transform:translateX(var(--d))}}
+.me-tag{white-space:nowrap;flex:none}
+.cx{display:inline-flex;margin-left:8px;max-width:96px;overflow:hidden;flex:none}
+.cxi{display:inline-flex;gap:4px;flex:none}
+.cxsep{width:12px;flex:none}
+.cx.defile{-webkit-mask-image:linear-gradient(90deg,transparent,#000 8px,#000 85%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8px,#000 85%,transparent)}
+.cx.defile .cxi{animation:cxdef 9s linear infinite}
+@keyframes cxdef{0%,10%{transform:none}100%{transform:translateX(-50%)}}
+.tr.after .cx{opacity:.6}
+@media (prefers-reduced-motion:reduce){.cx.defile .cxi,.tr .nm.long>span{animation:none}.cx.defile{overflow-x:auto}}

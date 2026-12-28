@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=24";
-import { RELAIS } from "./config.js?v=24";
+import * as E from "./engine.js?v=25";
+import { RELAIS } from "./config.js?v=25";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -139,6 +139,26 @@ function boardQ(f, count = 5) {
 }
 const norm = s => String(s || "").normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+// Correspondances (même règle que l'appli) : autres lignes de la même station, même nom avant « - » et quai à moins de 400 m, sans Amigo
+const baseN = s => norm(String(s || "").split(" - ")[0]);
+const cxCache = new Map();
+function cxLignes(st, f) {
+  if (!S.catalog || !st) return [];
+  const k = st.id + "|" + f.routeId;
+  if (cxCache.has(k)) return cxCache.get(k);
+  const b = baseN(st.name), res = new Map();
+  for (const l of S.catalog.lignes) {
+    if (l.routeId === f.routeId || /^amigo$/i.test(l.short)) continue;
+    if (l.directions.some(d => d.stops.some(x => x.id === st.id || (baseN(x.name) === b &&
+      (x.lat && st.lat ? distM(x.lat, x.lon, st.lat, st.lon) <= 400 : norm(x.name) === norm(st.name)))))) res.set(l.routeId, l);
+  }
+  const out = [...res.values()].sort((a, c) => (parseInt(a.short) || 1000) - (parseInt(c.short) || 1000) || a.short.localeCompare(c.short));
+  cxCache.set(k, out);
+  return out;
+}
+const cxHtml = (st, f) => { const ls = cxLignes(st, f); if (!ls.length) return "";
+  const p = ls.map(l => pill(l, true)).join("");
+  return `<span class="cx${ls.length > 4 ? " defile" : ""}"><span class="cxi">${p}${ls.length > 4 ? `<span class="cxsep"></span>${p}` : ""}</span></span>`; };
 /** Toutes les lignes et sens qui partent d'un arrêt (même nom) */
 function stationQuais(name) {
   if (!S.catalog) return [];
@@ -453,17 +473,18 @@ function viewSuivi(key) {
       ${ps.length > 1 ? `<div style="text-align:right"><div class="dest">puis</div><div style="font-weight:600">${ps.slice(1, 3).map(p => (p.realtime ? "" : "≈ ") + E.wait(p.time, now)).join(" · ")}</div></div>` : ""}</div>`;
   if (!t) return h + `<div class="msg">Tracé indisponible pour l'instant.</div>`;
   const lc = "#" + f.color;
-  h += `<div class="card" style="padding:0;--lc:${lc};--lcf:color-mix(in srgb,${lc} 30%,transparent)">`;
+  h += `<div class="card" style="padding:0;--lc:${lc};--lcf:color-mix(in srgb,${lc} 30%,transparent);--res:${t.buses.length ? "112px" : "14px"}">`;
   if (t.far.length) {
     h += `<div class="far"><span class="lbl">À venir</span>${t.far.map(v => `<span class="v"><span class="mini" style="background:${lc};opacity:${v.realtime ? 1 : .5}">${glyph(tram, 13)}</span>${v.realtime ? "" : "≈ "}${E.wait(v.eta, now)}</span>`).join("")}</div>`;
   }
   h += `<div class="track">${t.stops.map((s, i) => `<div class="tr ${i === 0 ? "first" : ""} ${i === t.stops.length - 1 ? "last" : ""} ${i === t.myIndex ? "me" : ""} ${i > t.myIndex ? "after" : ""}">
-    <span class="rail"></span><span class="n ell">${nice(s.name)}</span>${i === t.myIndex ? `<span class="me-tag">TON ARRÊT</span>` : ""}</div>`).join("")}
+    <span class="rail"></span><span class="n nm"><span>${nice(s.name)}</span></span>${i === t.myIndex ? `<span class="me-tag">TON ARRÊT</span>` : ""}${cxHtml(s, tq)}</div>`).join("")}
     ${(() => { // Terminus de la ligne, sous ton arrêt
       const term = d.terminus || d.headsign.split(" · ")[0];
       const lastId = t.stops[t.stops.length - 1].id, li = d.stops.findIndex(x => x.id === lastId);
       const reste = li >= 0 ? Math.max(0, d.stops.length - 1 - li) : 0;
-      return `<div class="tr after last term"><span class="rail"></span><span class="grow"><span class="n ell">${nice(term)}</span><br><span class="dest" style="font-size:12px">Terminus${reste ? ` · ${reste} arrêt${reste > 1 ? "s" : ""} plus loin` : ""}</span></span></div>`;
+      const tst = d.stops[d.stops.length - 1];
+      return `<div class="tr after last term"><span class="rail"></span><span class="grow"><span class="row" style="gap:0;min-width:0"><span class="n nm"><span>${nice(term)}</span></span>${cxHtml(tst, tq)}</span><span class="dest" style="font-size:12px">Terminus${reste ? ` · ${reste} arrêt${reste > 1 ? "s" : ""} plus loin` : ""}</span></span></div>`;
     })()}
     ${t.buses.map(v => `<div class="bus ${v.estimated ? "est" : ""}" style="top:${Math.max(2, 6 + 54 * (v.index - 1) + 27 + 54 * v.frac - 15)}px"><span class="b" style="background:${lc}">${glyph(tram)}${v.gps ? `<i class="gps"></i>` : ""}</span>
       <span class="eta ${v.realtime ? "" : "th"}">${v.realtime ? "" : "≈ "}${E.wait(v.eta, now)}</span></div>`).join("")}</div></div>
@@ -672,6 +693,17 @@ function render() {
   // Ne pas reconstruire la page pendant une saisie (garde le clavier ouvert)
   if (document.activeElement && document.activeElement.id === "q" && p[0] === "ajout" && !p[1]) return;
   app.innerHTML = h;
+  defiler(app);
+}
+
+// Noms trop longs : défilement doux (jamais « … ») ; arrêté si l'utilisateur a demandé moins d'animations
+function defiler(root) {
+  const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  root.querySelectorAll(".nm").forEach(el => {
+    const inner = el.firstElementChild; if (!inner) return;
+    const trop = inner.scrollWidth - el.clientWidth;
+    if (trop > 2 && !calme) { el.classList.add("long"); inner.style.setProperty("--d", -trop - 12 + "px"); inner.style.animationDuration = Math.max(4, (trop + 12) / 25 + 3) + "s"; }
+  });
 }
 
 function toast(msg) {
