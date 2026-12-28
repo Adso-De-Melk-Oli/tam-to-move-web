@@ -139,7 +139,7 @@ function boardQ(f, count = 5) {
 }
 const norm = s => String(s || "").normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-// Correspondances (même règle que l'appli) : autres lignes de la même station, même nom avant « - » et quai à moins de 400 m, sans Amigo
+// Correspondances (même règle que l'appli) : autres lignes de la même station, même nom avant « - » et quai à moins de 500 m (comme les pages du site), sans Amigo
 const baseN = s => norm(String(s || "").split(" - ")[0]);
 const cxCache = new Map();
 function cxLignes(st, f) {
@@ -150,7 +150,7 @@ function cxLignes(st, f) {
   for (const l of S.catalog.lignes) {
     if (l.routeId === f.routeId || /^amigo$/i.test(l.short)) continue;
     if (l.directions.some(d => d.stops.some(x => x.id === st.id || (baseN(x.name) === b &&
-      (x.lat && st.lat ? distM(x.lat, x.lon, st.lat, st.lon) <= 400 : norm(x.name) === norm(st.name)))))) res.set(l.routeId, l);
+      (x.lat && st.lat ? distM(x.lat, x.lon, st.lat, st.lon) <= 500 : norm(x.name) === norm(st.name)))))) res.set(l.routeId, l);
   }
   const out = [...res.values()].sort((a, c) => (parseInt(a.short) || 1000) - (parseInt(c.short) || 1000) || a.short.localeCompare(c.short));
   cxCache.set(k, out);
