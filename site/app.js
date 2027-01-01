@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=26";
-import { RELAIS } from "./config.js?v=26";
+import * as E from "./engine.js?v=27";
+import { RELAIS } from "./config.js?v=27";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -384,7 +384,7 @@ function pied() {
 
 function viewArrets() {
   const f = S.favoris;
-  let h = `<div class="nav"><a href="#/">‹ Accueil</a>${f.length ? `<a class="partager" href="#/partage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.1c-.8 0-1.4.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2A3 3 0 1 0 15 5c0 .2 0 .5.1.7L8 9.8A3 3 0 1 0 8 14.2l7.1 4.2c-.1.2-.1.4-.1.6a3 3 0 1 0 3-2.9z"/></svg>Partager</a>` : ""}</div><h1>Modifier mes arrêts</h1><div class="sub">${f.length}/${MAX} arrêts</div>`;
+  let h = `<div class="nav"><a href="#/">‹ Mes arrêts</a>${f.length ? `<a class="partager" href="#/partage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.1c-.8 0-1.4.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2A3 3 0 1 0 15 5c0 .2 0 .5.1.7L8 9.8A3 3 0 1 0 8 14.2l7.1 4.2c-.1.2-.1.4-.1.6a3 3 0 1 0 3-2.9z"/></svg>Partager</a>` : ""}</div><h1>Modifier mes arrêts</h1><div class="sub">${f.length}/${MAX} arrêts</div>`;
   if (f.length) {
     h += `<div class="group">${f.map((q, i) => `<div class="item">
       <button class="round del" data-del="${i}" aria-label="Retirer">–</button>${pill(q, true)}
@@ -400,7 +400,7 @@ function viewArrets() {
 }
 
 function viewAjout(q) {
-  let h = `<div class="nav"><a href="${S.ajoutFrom || "#/arrets"}">‹ ${S.ajoutFrom === "#/" ? "Accueil" : "Mes arrêts"}</a></div><h1>Choisir une ligne</h1><div class="sub">Étape 1 sur 3</div>
+  let h = `<div class="nav"><a href="${S.ajoutFrom || "#/arrets"}">‹ ${S.ajoutFrom === "#/" ? "Mes arrêts" : "Modifier mes arrêts"}</a></div><h1>Choisir une ligne</h1><div class="sub">Étape 1 sur 3</div>
     <input class="search" id="q" placeholder="Rechercher une ligne ou un arrêt" value="${esc(q || "")}" autocomplete="off">
     <a class="nearbtn" href="#/pres"><span class="nic">📍</span><span><b>Arrêts près de moi</b><br><span class="dest">Les plus proches, du plus près au plus loin</span></span></a>`;
   if (!S.catalog) return h + `<div class="msg">Réseau TaM en cours de chargement…</div>`;
@@ -456,7 +456,7 @@ function viewArret(l, d) {
 
 function viewSuivi(key) {
   const f = S.favoris.find(x => x.key === key);
-  if (!f) return `<div class="nav"><a href="#/">‹ Accueil</a></div><div class="msg">Arrêt introuvable.</div>`;
+  if (!f) return `<div class="nav"><a href="#/">‹ Mes arrêts</a></div><div class="msg">Arrêt introuvable.</div>`;
   const now = S.now, b = boardQ(f);
   const ps = b.passages.filter(p => !p.canceled), first = ps[0];
   // Travaux : on suit le bus de remplacement, sur son propre parcours
@@ -464,7 +464,7 @@ function viewSuivi(key) {
   const l = ligne(tq.routeId), d = l && l.directions.find(x => x.dir === tq.dir);
   const t = d ? E.track(tq, d.stops, live() ? S.feed : null, b.passages, now, 4, 4, 4, live() ? S.vehicles : []) : null;
   const tram = f.type === 0;
-  let h = `<div class="nav"><a href="#/">‹ Accueil</a></div>
+  let h = `<div class="nav"><a href="#/">‹ Mes arrêts</a></div>
     <div class="row">${pill(f)}<h1 class="t2 ell">${short(f.stopName)}</h1></div>
     <div class="sub"><span class="dot ${live() ? "live" : ""}" style="${live() ? "" : "background:var(--warn)"}"></span>→ ${short(f.headsign)} · ${live() ? `positions ${t && t.buses.some(b => b.gps) ? "GPS " : ""}en direct · ${E.hour(S.rtAt)}` : "positions indisponibles"}</div>
     <a class="chipbtn" href="#/arret/${encodeURIComponent(f.stopName)}">🚏 Toutes les lignes à ${short(f.stopName)} ›</a>
@@ -499,7 +499,7 @@ function viewPartage() {
   const link = shareLink();
   let qr = "";
   try { const q = qrcode(0, "M"); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
-  return `<div class="nav"><a href="#/arrets">‹ Mes arrêts</a></div><h1>Partager mes arrêts</h1>
+  return `<div class="nav"><a href="#/arrets">‹ Modifier mes arrêts</a></div><h1>Partager mes arrêts</h1>
     <div class="sub">${arrets(S.favoris.length)} et leur ordre</div>
     <div class="card" style="text-align:center"><div class="qr">${qr}</div>
       <p class="dest" style="margin-top:12px;line-height:19px">Scanne ce code avec l'appareil photo de l'autre téléphone, ou ouvre le lien sur un autre appareil : tes arrêts y sont copiés.</p></div>
@@ -517,7 +517,7 @@ function viewImport(payload) {
       textColor: l ? l.textColor : "FFFFFF", type: l ? l.type : 3, dir: x.dir, stopId: x.stopId, stopName: st ? st.name : x.stopId,
       headsign: d ? d.headsign : "?", star: x.star };
   });
-  if (!pendingImport.length) return `<div class="nav"><a href="#/">‹ Accueil</a></div><div class="msg">Lien de partage illisible.</div>`;
+  if (!pendingImport.length) return `<div class="nav"><a href="#/">‹ Mes arrêts</a></div><div class="msg">Lien de partage illisible.</div>`;
   const have = new Set(S.favoris.map(f => f.key));
   return `<div class="nav"><a href="#/">‹ Annuler</a></div><h1>Arrêts reçus</h1><div class="sub">${pendingImport.length <= 1 ? `${pendingImport.length} arrêt partagé avec toi` : `${pendingImport.length} arrêts partagés avec toi`}</div>
     <div class="group">${pendingImport.map(q => `<div class="item">${pill(q, true)}<div class="grow"><div class="ell" style="font-weight:600;font-size:15px">${nice(q.stopName)}</div>
@@ -607,7 +607,7 @@ function panneauAlertes(groupes) {
 
 // Écran par arrêt : toutes les lignes et sens, ＋ pour suivre
 function viewStation(name) {
-  const back = `<div class="nav"><a href="#/">‹ Accueil</a></div>`;
+  const back = `<div class="nav"><a href="#/">‹ Mes arrêts</a></div>`;
   if (!S.catalog) return back + `<div class="msg">Réseau TaM en cours de chargement…</div>`;
   const qs = stationQuais(name), now = S.now;
   const rt = live() && S.feed ? E.predictions(S.routes, qs, S.feed, now) : null;
