@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=28";
-import { RELAIS } from "./config.js?v=28";
+import * as E from "./engine.js?v=29";
+import { RELAIS } from "./config.js?v=29";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -9,7 +9,7 @@ const DEFAULTS = [];
 
 const S = {
   favoris: load(), catalog: null, routes: {}, feed: null, rt: null, rtAt: null, alerts: [],
-  loading: true, now: Date.now() / 1000, vehicles: [],
+  loading: true, now: Date.now() / 1000, vehicles: [], communes: {},
 };
 const SITE = "https://time-to-move.fr/montpellier/";
 const isAndroid = /Android/i.test(navigator.userAgent);
@@ -144,6 +144,8 @@ const norm = s => String(s || "").normalize("NFD").replace(/\p{M}+/gu, "").toLow
 
 // Correspondances (même règle que l'appli) : autres lignes de la même station, même nom avant « - » et quai à moins de 500 m (comme les pages du site), sans Amigo
 const baseN = s => norm(String(s || "").split(" - ")[0]);
+/** « · Lattes » après un nom d'arrêt hors de Montpellier, rien sinon */
+const ville = name => { const c = S.communes[norm(name)]; return c ? ` <span class="dest ville">· ${esc(c)}</span>` : ""; };
 const cxCache = new Map();
 function cxLignes(st, f) {
   if (!S.catalog || !st) return [];
@@ -417,7 +419,7 @@ function viewAjout(q) {
       if (!vus.has(nn) && n(st.name).includes(k)) { vus.add(nn); arrets.push(st.name); }
     }
     arrets.sort((a, b) => (n(a).startsWith(k) ? 0 : 1) - (n(b).startsWith(k) ? 0 : 1));
-    if (arrets.length) h += `<div class="stitle">ARRÊTS</div><div class="group">${arrets.slice(0, 8).map(a => `<a class="item" href="#/arret/${encodeURIComponent(a)}" style="color:inherit">📍<div class="grow ell" style="font-size:15px">${nice(a)}</div><span class="dest">toutes les lignes ›</span></a>`).join("")}</div><div class="stitle">LIGNES</div>`;
+    if (arrets.length) h += `<div class="stitle">ARRÊTS</div><div class="group">${arrets.slice(0, 8).map(a => `<a class="item" href="#/arret/${encodeURIComponent(a)}" style="color:inherit">📍<div class="grow ell" style="font-size:15px">${nice(a)}${ville(a)}</div><span class="dest">toutes les lignes ›</span></a>`).join("")}</div><div class="stitle">LIGNES</div>`;
   }
   h += `<div class="group">${ls.map(l => `<a class="item" href="#/ajout/${encodeURIComponent(l.routeId)}" style="color:inherit">
     <span style="width:44px">${pill(l)}</span><div class="grow"><div class="ell" style="font-size:15px;font-weight:500">${nice(l.long || l.directions.map(d => d.headsign).join(" ↔ "))}</div>
@@ -437,7 +439,7 @@ function viewArret(l, d) {
   const liste = stops => `<div class="group" style="--lc:#${esc(l.color)}">${stops.map((s, i) => {
       const k = E.quaiKey(l.routeId, d.dir, s.id), on = have.has(k);
       return `<button class="st ${i === 0 ? "first" : ""} ${i === stops.length - 1 ? "last" : ""}" data-add="${esc(s.id)}" ${on ? "disabled" : ""}>
-        <span class="rail"></span><span class="grow ell" style="font-size:15px">${nice(s.name)}</span>${s.pmr === 1 ? PMR : ""}${on ? `<span class="ok">✓</span>` : ""}</button>`;
+        <span class="rail"></span><span class="grow ell" style="font-size:15px">${nice(s.name)}${ville(s.name)}</span>${s.pmr === 1 ? PMR : ""}${on ? `<span class="ok">✓</span>` : ""}</button>`;
     }).join("")}</div>`;
   let h = `<div class="nav"><a href="#/ajout/${encodeURIComponent(l.routeId)}">‹ ${l.directions.length > 1 ? "Sens" : "Lignes"}</a></div>
     <h1>Quel arrêt ?</h1><div class="sub">Étape 3 sur 3 · ligne ${esc(l.short)} → ${nice(d.headsign)}</div>`;
@@ -568,7 +570,7 @@ function viewPres() {
   h += `<div class="group">${liste.map(a => {
     const m = Math.round(a.d / 10) * 10;
     const ls = [...a.lignes.values()].sort((x, y) => (parseInt(x.short) || 999) - (parseInt(y.short) || 999) || String(x.short).localeCompare(y.short));
-    return `<a class="item" href="#/arret/${encodeURIComponent(a.name)}" style="color:inherit"><div class="grow"><div class="ell" style="font-weight:600;font-size:15px;margin-bottom:5px">${nice(a.name)}</div><div>${ls.slice(0, 7).map(l => pill(l)).join(" ")}${ls.length > 7 ? ` <span class="dest">+${ls.length - 7}</span>` : ""}</div></div>
+    return `<a class="item" href="#/arret/${encodeURIComponent(a.name)}" style="color:inherit"><div class="grow"><div class="ell" style="font-weight:600;font-size:15px;margin-bottom:5px">${nice(a.name)}</div><div>${ls.slice(0, 7).map(l => pill(l)).join(" ")}${ville(a.name)}${ls.length > 7 ? ` <span class="dest">+${ls.length - 7}</span>` : ""}</div></div>
       <div style="text-align:right;flex:none"><div style="font-weight:600">${m < 1000 ? (approx ? "≈ " : "") + m + " m" : "≈ " + (m / 1000).toFixed(1).replace(".", ",") + " km"}</div><div class="dest" style="font-size:12px">${Math.max(1, Math.round(a.d * 1.3 / 75))} min</div></div><span class="chev">›</span></a>`;
   }).join("")}</div><div class="gfoot">Distance à vol d'oiseau, temps à pied estimé. Touche un arrêt pour voir toutes ses lignes et en ajouter une avec ＋. Ta position reste dans ton navigateur.</div>`;
   return h;
@@ -807,6 +809,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 
 render();
 loadCatalog().then(refresh);
+// Commune des arrêts hors de Montpellier (fichier du site, refait chaque nuit) : affichée là où l'on choisit un arrêt
+fetch("/montpellier/communes.json").then(r => r.ok ? r.json() : null).then(j => { if (j && j.c) { S.communes = j.c; render(); } }).catch(() => {});
 // Compteur anonyme : une ouverture, et un navigateur par jour (repère de date gardé ici, rien d'autre)
 compte(arriveeInfo() ? "jarrive" : "ouv");
 try { const j = new Date().toDateString(); if (localStorage.getItem("ttm.vu") !== j) { localStorage.setItem("ttm.vu", j); compte("nav"); } } catch (x) {}
