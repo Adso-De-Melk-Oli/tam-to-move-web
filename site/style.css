@@ -217,3 +217,14 @@ h1.t2{font-size:30px;letter-spacing:-.6px;line-height:36px}
 @keyframes cxdef{0%,10%{transform:none}100%{transform:translateX(-50%)}}
 .tr.after .cx{opacity:.6}
 @media (prefers-reduced-motion:reduce){.cx.defile .cxi,.tr .nm.long>span{animation:none}.cx.defile{overflow-x:auto}}
+.nav a.partager{display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:600;padding:8px 14px;border-radius:99px;
+  background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);border:1.5px solid var(--accent)}
+.nav a.partager svg{width:17px;height:17px;fill:currentColor}
+.nav a.partager:active{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.nav a.partager:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+/* Textes trop longs : défilement doux au lieu de « … » (voir defiler dans app.js) */
+.nm-txt{overflow:hidden;white-space:nowrap;min-width:0}
+.nm-txt>span{display:inline-block}
+.nm-txt.long{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
+.nm-txt.long>span{animation:nmdef linear infinite alternate}
+@media (prefers-reduced-motion:reduce){.nm-txt.long>span{animation:none}.nm-txt{overflow-x:auto}}

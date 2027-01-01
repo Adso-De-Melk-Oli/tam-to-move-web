@@ -1,6 +1,6 @@
 // Time to Move – page web. Favoris sauvegardés dans le navigateur (localStorage), rien n'est envoyé ailleurs.
-import * as E from "./engine.js?v=25";
-import { RELAIS } from "./config.js?v=25";
+import * as E from "./engine.js?v=26";
+import { RELAIS } from "./config.js?v=26";
 
 const MAX = 10;
 const KEY = "ttm.favoris";
@@ -279,8 +279,8 @@ function status() {
 
 function viewHome() {
   const now = S.now;
-  let h = `<div class="nav"><span></span>${S.favoris.length ? `<a href="#/partage">Partager</a>` : ""}</div>
-    <h1>Time to Move <span class="beta">Bêta</span></h1><div class="subtitle">Bus, tram et bustram TaM en temps réel · Montpellier et alentours</div><div class="sub">${status()}</div>`;
+  let h = `<div class="nav"><span></span>${S.favoris.length ? `<a class="partager" href="#/partage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.1c-.8 0-1.4.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2A3 3 0 1 0 15 5c0 .2 0 .5.1.7L8 9.8A3 3 0 1 0 8 14.2l7.1 4.2c-.1.2-.1.4-.1.6a3 3 0 1 0 3-2.9z"/></svg>Partager mes arrêts</a>` : ""}</div>
+    <h1>${document.querySelector(".site-haut") ? "Mes arrêts" : "Time to Move"} <span class="beta">Bêta</span></h1><div class="subtitle">Bus, tram et bustram TaM en temps réel · Montpellier et alentours</div><div class="sub">${status()}</div>`;
   if (S.favoris.length && !S.pos && S.watch == null && navigator.geolocation) h += `<button class="lien posbtn" data-pos>📍 Active ta position pour savoir si tu l'as</button>`;
   else if (S.posErr && !S.pos && S.favoris.length) h += `<div class="dest" style="margin:0 0 10px">${esc(S.posErr)}</div>`;
   // Perturbations : doublons regroupés ; à partir de 2, un bandeau résumé qui ouvre le panneau
@@ -371,8 +371,9 @@ function versChoix(q, i) {
   return `<div class="vchips">${[null, ...d.branches.map(b => b.vers)].map(v => `<button class="vchip ${(q.vers || null) === v ? "on" : ""}" data-vers="${i}" data-v="${esc(v || "")}">${v ? "Vers " + short(v) : "Tous"}</button>`).join("")}</div>`;
 }
 
-/** Même pied de page que l'accueil du site */
+/** Même pied de page que l'accueil du site (sauf si la page porte déjà celui du site : version web /web/) */
 function pied() {
+  if (document.querySelector("body > footer.pied")) return "";
   return `<footer class="pied">
     <p><strong>Time to Move</strong> · Montpellier · © 2026 Olivier P.</p>
     <p>Application indépendante, non affiliée à la TaM ni à Montpellier Méditerranée Métropole · Site officiel de la TaM : <a href="https://www.tam-voyages.com" rel="noopener" target="_blank">tam-voyages.com</a></p>
@@ -383,7 +384,7 @@ function pied() {
 
 function viewArrets() {
   const f = S.favoris;
-  let h = `<div class="nav"><a href="#/">‹ Accueil</a>${f.length ? `<a class="action" href="#/partage">Partager</a>` : ""}</div><h1>Mes arrêts</h1><div class="sub">${f.length}/${MAX} arrêts</div>`;
+  let h = `<div class="nav"><a href="#/">‹ Accueil</a>${f.length ? `<a class="partager" href="#/partage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.1c-.8 0-1.4.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2A3 3 0 1 0 15 5c0 .2 0 .5.1.7L8 9.8A3 3 0 1 0 8 14.2l7.1 4.2c-.1.2-.1.4-.1.6a3 3 0 1 0 3-2.9z"/></svg>Partager</a>` : ""}</div><h1>Modifier mes arrêts</h1><div class="sub">${f.length}/${MAX} arrêts</div>`;
   if (f.length) {
     h += `<div class="group">${f.map((q, i) => `<div class="item">
       <button class="round del" data-del="${i}" aria-label="Retirer">–</button>${pill(q, true)}
@@ -694,15 +695,24 @@ function render() {
   if (document.activeElement && document.activeElement.id === "q" && p[0] === "ajout" && !p[1]) return;
   app.innerHTML = h;
   defiler(app);
+  // Les polices arrivent parfois après le premier affichage : on remesure une fois chargées
+  if (document.fonts && document.fonts.status !== "loaded") document.fonts.ready.then(() => defiler(app));
 }
 
 // Noms trop longs : défilement doux (jamais « … ») ; arrêté si l'utilisateur a demandé moins d'animations
 function defiler(root) {
   const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Textes coupés (.ell) : le contenu est mis dans un span et défile comme les noms d'arrêt
+  root.querySelectorAll(".ell").forEach(el => {
+    const r = document.createRange(); r.selectNodeContents(el);
+    if (Math.max(el.scrollWidth, r.getBoundingClientRect().width) - el.clientWidth <= 0) return;
+    el.classList.remove("ell"); el.classList.add("nm", "nm-txt");
+    if (!(el.childNodes.length === 1 && el.firstElementChild)) { const s = document.createElement("span"); while (el.firstChild) s.appendChild(el.firstChild); el.appendChild(s); }
+  });
   root.querySelectorAll(".nm").forEach(el => {
     const inner = el.firstElementChild; if (!inner) return;
-    const trop = inner.scrollWidth - el.clientWidth;
-    if (trop > 2 && !calme) { el.classList.add("long"); inner.style.setProperty("--d", -trop - 12 + "px"); inner.style.animationDuration = Math.max(4, (trop + 12) / 25 + 3) + "s"; }
+    const trop = Math.ceil(Math.max(inner.scrollWidth, inner.getBoundingClientRect().width) - el.clientWidth);
+    if (trop > 0 && !calme) { el.classList.add("long"); inner.style.setProperty("--d", -trop - 12 + "px"); inner.style.animationDuration = Math.max(4, (trop + 12) / 25 + 3) + "s"; }
   });
 }
 
